@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Timeclock</title>
+<meta name="claude:search" content="A billable-hours time clock with a clean light interface. Pick a job and a work type from dropdowns, clock in, clock out, and you describe the work done before clocking out, and each shift is logged to a recent-activity list with hours and amounts. It reminds you when a billing period closes and exports the period's time as a CSV or a printable report. Also known as a timesheet, punch clock or hours tracker.">
+<style>
+/* VOICE: a tradesman's punch clock running on an old green-screen terminal; terse, all business.
+   IDEA: the job-site time clock, rebuilt as a CRT readout.
+   PICTURE: the clock panel itself: job, work type, one huge CLOCK IN / running timer.
+   COLOUR and TYPE: one phosphor (green default, amber/white optional) on near-black, glow + scanlines; VT323 throughout.
+   LAYOUT: single column up to 720px; banner, clock panel, period line, activity log; setup in an overlay. */
+:root{color-scheme:dark;--bg:#030904;--bg2:#06140a;--p:#45ff86;--dim:#23a352;--faint:#0d3a1c;--gl:69,255,134}
+:root[data-p=amber]{--bg:#0a0602;--bg2:#160d03;--p:#ffb640;--dim:#b37a1c;--faint:#3d2808;--gl:255,182,64}
+:root[data-p=white]{--bg:#05070a;--bg2:#0c1118;--p:#e4efff;--dim:#8796ab;--faint:#232b37;--gl:228,239,255}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:radial-gradient(ellipse at 50% 40%,var(--bg2),var(--bg) 75%) fixed;color:var(--p)}
+body{font:22px/1.25 'VT323',ui-monospace,Menlo,Consolas,monospace;text-shadow:0 0 3px rgba(var(--gl),.85),0 0 12px rgba(var(--gl),.35);min-height:100dvh;overflow-x:clip}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:50;background:repeating-linear-gradient(to bottom,rgba(0,0,0,.28) 0 1px,transparent 1px 3px),radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.55))}
+.screen{max-width:720px;margin:0 auto;padding:14px max(4vw,14px) 60px;animation:flick 6s infinite}
+@keyframes flick{0%,100%{opacity:1}48%{opacity:.985}50%{opacity:.94}52%{opacity:.99}}
+@keyframes blink{50%{opacity:0}}
+.btn{font:inherit;color:var(--p);background:transparent;border:2px solid var(--p);padding:8px 14px;min-height:48px;cursor:pointer;text-shadow:inherit;box-shadow:0 0 8px rgba(var(--gl),.25),inset 0 0 8px rgba(var(--gl),.15);text-transform:uppercase}
+.btn:hover{background:rgba(var(--gl),.08)}.btn:focus-visible,select:focus-visible,input:focus-visible{outline:2px dashed var(--p);outline-offset:3px}
+.btn.on{background:var(--p);color:var(--bg);text-shadow:none;box-shadow:0 0 16px rgba(var(--gl),.6)}
+.btn:disabled{opacity:.35;cursor:not-allowed;box-shadow:none}.btn.sm{min-height:44px;padding:4px 10px;font-size:20px;border-width:1px}
+select,input{font:22px 'VT323',monospace;color:var(--p);background:var(--bg);border:1px solid var(--dim);padding:8px 10px;min-height:48px;width:100%;text-shadow:inherit;border-radius:0}
+label,.lbl{display:block;color:var(--dim);font-size:20px;margin:14px 0 4px}
+.muted{color:var(--dim)}[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="screen">
+
+<style>
+.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:2px solid var(--p);padding-bottom:8px}
+.top h1{font-size:clamp(24px,7vw,34px);font-weight:400;margin:0;line-height:1.05;flex:1 1 auto}
+.top .st{font-size:18px;color:var(--dim);white-space:nowrap}
+.boot{font-size:18px;color:var(--dim);margin:6px 0 0}.cur{animation:blink 1s steps(1) infinite}
+.due{margin-top:14px;border:2px solid var(--p);padding:12px;background:rgba(var(--gl),.07);animation:pulse 2.4s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 22px rgba(var(--gl),.45)}}
+.due h2{margin:0 0 4px;font-size:30px;font-weight:400}.due .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.flash{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--bg);border:2px solid var(--p);padding:8px 16px;z-index:60;max-width:92vw}
+</style>
+<header class="top">
+  <h1>Timeclock</h1>
+  <span class="st" id="st">Saved on this device</span>
+  <span class="st" id="now">--:--</span>
+  <button class="btn sm" data-act="setup">Setup</button>
+</header>
+<section id="due" class="due" hidden></section>
+
+<style>
+.panel{margin-top:14px;border:2px solid var(--p);padding:16px;box-shadow:0 0 18px rgba(var(--gl),.18),inset 0 0 30px rgba(var(--gl),.06)}
+.big{width:100%;font-size:clamp(28px,8.5vw,42px);white-space:nowrap;min-height:92px;margin-top:18px;border-width:3px;letter-spacing:.04em}
+.onclk{font-size:22px}.onclk b{animation:blink 1.2s steps(1) infinite;font-weight:400}
+.jl{font-size:34px;line-height:1.05;margin-top:6px;overflow-wrap:anywhere}
+.tmr{font-size:clamp(52px,15vw,132px);line-height:1;margin:14px 0 6px;letter-spacing:.02em;text-shadow:0 0 6px rgba(var(--gl),.9),0 0 26px rgba(var(--gl),.45);font-variant-numeric:tabular-nums;white-space:nowrap}
+.warn{border:1px dashed var(--p);padding:8px 10px;margin-top:10px}
+.dsc{display:block;width:100%;min-height:96px;margin-top:4px;font:22px/1.2 'VT323',monospace;color:var(--p);background:var(--bg);border:1px solid var(--dim);padding:8px 10px;text-shadow:inherit;border-radius:0;resize:vertical}.dsc:focus-visible{outline:2px dashed var(--p);outline-offset:3px}
+.hint{font-size:18px;color:var(--dim);margin-top:4px}
+.empty{padding:6px 0}.empty p{margin:0 0 10px}
+</style>
+<section class="panel" id="clock" aria-live="polite"></section>
+
+<style>
+.sum{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:14px;padding:8px 0;border-top:1px solid var(--dim);border-bottom:1px solid var(--dim)}
+.sum b{font-weight:400;white-space:nowrap}
+.log h2{font-size:26px;white-space:nowrap;font-weight:400;margin:22px 0 4px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.day{display:flex;justify-content:space-between;color:var(--dim);font-size:20px;margin:14px 0 2px;border-bottom:1px dotted var(--dim)}
+.ent{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-left:2px solid transparent;padding:8px 6px;cursor:pointer;text-shadow:inherit}
+.ent:hover,.ent:focus-visible{border-left-color:var(--p);background:rgba(var(--gl),.06);outline:none}
+.ent .j{overflow-wrap:anywhere}.ent .h,.ent .a{text-align:right;white-space:nowrap}.ent .t,.ent .a{color:var(--dim);font-size:19px}
+</style>
+<div class="sum" id="sum"></div>
+<section class="log">
+  <h2>Recent activity <button class="btn sm" data-act="add">+ Entry</button></h2>
+  <div id="list"></div>
+</section>
+</div>
+
+<style>
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.82);z-index:40;display:none;align-items:flex-start;justify-content:center;padding:12px;overflow:auto}
+.ov.open{display:flex}
+.dlg{width:100%;max-width:640px;background:var(--bg);border:2px solid var(--p);padding:16px;box-shadow:0 0 30px rgba(var(--gl),.3);margin:auto 0}
+.dlg h2{margin:0;font-size:32px;font-weight:400;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.dlg h3{font-size:24px;font-weight:400;margin:24px 0 6px;border-bottom:1px solid var(--dim)}
+.r{display:flex;gap:8px;align-items:center;margin:6px 0}.r>input{flex:1}.r .rate{flex:0 0 110px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+@media(max-width:520px){.g2{grid-template-columns:1fr}.r{flex-wrap:wrap}.r>input{flex:1 1 60%}}
+.acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+textarea{width:100%;min-height:200px;font:16px ui-monospace,monospace;background:var(--bg);color:var(--p);border:1px solid var(--dim)}
+</style>
+<div class="ov" id="ovSetup"><div class="dlg" role="dialog" aria-label="Setup" id="setup"></div></div>
+<div class="ov" id="ovEdit"><div class="dlg" role="dialog" aria-label="Edit entry" id="edit"></div></div>
+<div class="ov" id="ovCsv"><div class="dlg" role="dialog" aria-label="CSV export" id="csv"></div></div>
+<div class="flash" id="flash" hidden></div>
+<style>
+#printArea{display:none}
+@media print{html,body{background:#fff!important;color:#000!important}body{text-shadow:none!important;font:10.5pt/1.35 Helvetica,Arial,sans-serif}body::after{display:none!important}
+ body>*:not(#printArea){display:none!important}#printArea{display:block}
+ #printArea h1{font-size:18pt;margin:0 0 2pt}#printArea h2{font-size:12pt;margin:16pt 0 4pt;border-bottom:1.5pt solid #000;padding-bottom:2pt;break-after:avoid}
+ #printArea table{width:100%;border-collapse:collapse;margin-top:4pt}#printArea th,#printArea td{text-align:left;padding:3pt 5pt;border-bottom:.5pt solid #999;vertical-align:top}
+ #printArea th{border-bottom:1pt solid #000;font-size:9pt}#printArea .n{text-align:right;white-space:nowrap}#printArea tfoot td{font-weight:700;border-top:1pt solid #000;border-bottom:0}
+ #printArea tr{break-inside:avoid}#printArea .det{table-layout:fixed}#printArea .det th:nth-child(1){width:11%}#printArea .det th:nth-child(2){width:13%}#printArea .det th:nth-child(3){width:17%}#printArea .det th:nth-child(5){width:8%}#printArea .det th:nth-child(6){width:10%}#printArea .det th:nth-child(7){width:11%}#printArea .meta{color:#444;margin:0}@page{margin:.6in}}
+</style>
+<div id="printArea"></div>
+
+<style id="light">
+/* Light theme: white cards on a soft warm ground, charcoal text, terracotta accent; system font. */
+:root{color-scheme:light;--bg:#f6f5f2;--card:#fff;--ink:#22262b;--mute:#5f6670;--line:#dcdfe3;--acc:#c8352a;--accS:#fcecea}
+html,body{background:var(--bg)!important;color:var(--ink)!important}
+body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif!important;text-shadow:none!important}
+body::after{display:none!important}.screen{animation:none!important;padding-top:18px}
+.muted,label,.lbl,.top .st,.day,.ent .t,.ent .a,.hint{color:var(--mute)!important}
+label,.lbl{font-size:13px!important;font-weight:600}
+.top{border-bottom:1px solid var(--line)!important;padding-bottom:12px!important}.top h1{font-size:26px!important;font-weight:700!important;letter-spacing:-.01em}.top .st{font-size:13px!important}
+.btn{color:var(--ink)!important;background:var(--card)!important;border:1px solid var(--line)!important;border-radius:10px;box-shadow:none!important;text-shadow:none!important;text-transform:none!important;font:600 15px/1.2 system-ui,sans-serif!important}
+.btn:hover{background:#f1f0ed!important}.btn.sm{font-size:14px!important}
+.btn.on{background:var(--acc)!important;color:#fff!important;border-color:var(--acc)!important}
+.big{background:var(--acc)!important;color:#fff!important;border:0!important;font-size:21px!important;min-height:62px!important;border-radius:14px!important;letter-spacing:0!important}
+.big:hover{background:#b02e24!important}.big:disabled{background:#d9a29d!important;opacity:1}
+select,input,.dsc,textarea{font:16px/1.4 system-ui,sans-serif!important;color:var(--ink)!important;background:#fff!important;border:1px solid var(--line)!important;border-radius:8px!important;text-shadow:none!important}
+.btn:focus-visible,select:focus-visible,input:focus-visible,.dsc:focus-visible,.ent:focus-visible{outline:2px solid var(--acc)!important;outline-offset:2px}
+.panel,.dlg{background:var(--card)!important;border:1px solid var(--line)!important;border-radius:16px;box-shadow:0 1px 2px rgba(0,0,0,.05),0 8px 24px rgba(0,0,0,.05)!important}
+.due{background:var(--accS)!important;border:1px solid var(--acc)!important;border-radius:14px;animation:none!important}.due h2{font-size:20px!important;font-weight:700;color:var(--acc)}
+.onclk{color:var(--acc);font-weight:700;font-size:14px!important}.jl{font-size:24px!important;font-weight:700}
+.tmr{text-shadow:none!important;font-weight:600;font-size:clamp(48px,14vw,92px)!important;letter-spacing:-.02em!important}
+.warn{border:1px solid var(--acc)!important;background:var(--accS);border-radius:8px}
+.sum{border-color:var(--line)!important}.sum b{font-weight:700}
+.log h2{font-size:20px!important;font-weight:700}
+.day{border-bottom:1px solid var(--line)!important;font-size:13px!important;font-weight:600}
+.ent{border-left:0!important;border-radius:8px}.ent:hover{background:#efeeea!important}.ent .j{font-weight:600}.ent .t,.ent .a{font-size:14px!important}
+.ov{background:rgba(20,22,25,.45)!important}.dlg h2{font-size:22px!important;font-weight:700}.dlg h3{font-size:16px!important;font-weight:700;border-color:var(--line)!important}
+.hint{font-size:14px!important}#now{display:none}.top .st{margin-left:auto}.r{flex-wrap:nowrap!important}.r>input{flex:1 1 auto!important}.r .rate{flex:0 0 76px!important}.r .btn{flex:none;padding-inline:10px!important}.r{gap:6px!important}
+.flash{background:var(--ink)!important;color:#fff!important;border:0!important;border-radius:10px;font-size:15px}
+</style>
+<script>
+{
+const $=s=>document.querySelector(s);
+const inClaude=!!(window.claude&&window.claude.use);
+const canShare=!inClaude&&(()=>{try{return !!(navigator.canShare&&navigator.canShare({files:[new File(['x'],'t.csv',{type:'text/csv'})]}))}catch(e){return false}})();
+const cl=inClaude?window.claude:{use:async()=>null};
+const pad=n=>String(n).padStart(2,'0');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const newId=()=>Math.random().toString(36).slice(2,8)+Date.now().toString(36);
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const dOnly=s=>{const[y,m,d]=String(s).split('-').map(Number);return new Date(y,(m||1)-1,d||1)};
+const fmtD=t=>{const d=new Date(t);return MON[d.getMonth()]+' '+pad(d.getDate())};
+const fmtT=t=>{const d=new Date(t);let h=d.getHours();const ap=h<12?' AM':' PM';h=h%12||12;return h+':'+pad(d.getMinutes())+ap};
+const money=n=>'$'+(+n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const toIn=t=>{const d=new Date(t);return ymd(d)+'T'+pad(d.getHours())+':'+pad(d.getMinutes())};
+const fromIn=s=>{if(!s||!s.includes('T'))return NaN;const[a,b]=s.split('T');const[y,m,d]=a.split('-').map(Number);const[h,mi]=b.split(':').map(Number);return +new Date(y,m-1,d,h,mi)};
+const buzz=p=>{try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}};
+const flash=msg=>{const f=$('#flash');f.textContent=msg;f.hidden=false;clearTimeout(flash.t);flash.t=setTimeout(()=>f.hidden=true,3200)};
+
+function monday(){const t=new Date();const d=new Date(t.getFullYear(),t.getMonth(),t.getDate());d.setDate(d.getDate()-((d.getDay()+6)%7));return d}
+function defaults(){return{v:1,jobs:[],types:[{id:'t1',name:'Labor',rate:0},{id:'t2',name:'Project mgmt',rate:0},{id:'t3',name:'Estimating',rate:0},{id:'t4',name:'Travel',rate:0}],
+  billing:{mode:'biweekly',anchor:ymd(monday()),lastBilledEnd:null,round:'0'},active:null,display:{p:'green',longHrs:10}}}
+function norm(o){const d=defaults();o=o&&typeof o==='object'?o:{};const n={v:1,jobs:Array.isArray(o.jobs)?o.jobs:d.jobs,types:Array.isArray(o.types)?o.types:d.types,
+  billing:{...d.billing,...(o.billing||{})},active:o.active&&o.active.start?o.active:null,display:{...d.display,...(o.display||{})}};
+  if(n.billing.lastBilledEnd==null)n.billing.lastBilledEnd=periodAt(Date.now(),n.billing).s;return n}
+
+/* ---------- billing periods ---------- */
+function periodAt(t,b){b=b||S.billing;const d=new Date(t),y=d.getFullYear(),m=d.getMonth();
+  if(b.mode==='monthly')return{s:+new Date(y,m,1),e:+new Date(y,m+1,1)};
+  if(b.mode==='semimonthly')return d.getDate()<16?{s:+new Date(y,m,1),e:+new Date(y,m,16)}:{s:+new Date(y,m,16),e:+new Date(y,m+1,1)};
+  const len=b.mode==='weekly'?7:14,a=dOnly(b.anchor),day=new Date(y,m,d.getDate());
+  const i=Math.floor(Math.round((day-a)/864e5)/len),s=new Date(a.getFullYear(),a.getMonth(),a.getDate()+i*len);
+  return{s:+s,e:+new Date(s.getFullYear(),s.getMonth(),s.getDate()+len)}}
+const rangeLbl=(s,e)=>fmtD(s)+' – '+fmtD(e-1);
+function billMs(ms){const r=S.billing.round;if(r==='0')return ms;const step=(r==='n6'?6:15)*6e4;return(r==='u15'?Math.ceil(ms/step):Math.round(ms/step))*step}
+const hrsOf=e=>billMs(Math.max(0,e.end-e.start))/36e5;
+const amtOf=e=>Math.round(hrsOf(e)*(+e.rate||0)*100)/100;
+const inRange=(s,e)=>E.filter(x=>x.start>=s&&x.start<e).sort((a,b)=>a.start-b.start);
+const tot=list=>list.reduce((a,x)=>({h:a.h+hrsOf(x),m:a.m+amtOf(x)}),{h:0,m:0});
+function dueRange(){const cur=periodAt(Date.now());const lb=S.billing.lastBilledEnd;return lb<cur.s?{s:lb,e:cur.s}:null}
+
+/* ---------- state + storage ---------- */
+let S=norm(null),E=[],sel={jobId:null,typeId:null},cfgRef=null,entRef=null;
+const LS='timeclock.v1';
+try{const c=JSON.parse(localStorage.getItem(LS));if(c){S=norm(c.cfg);E=Array.isArray(c.entries)?c.entries:[];sel=c.sel||sel}}catch(e){}
+sel.typeId=null;
+const lsSave=()=>{try{localStorage.setItem(LS,JSON.stringify({cfg:S,entries:E,sel}))}catch(e){}};
+let writing=false,again=false;
+async function saveCfg(){lsSave();render();if(!cfgRef)return;if(writing){again=true;return}writing=true;
+  try{await cfgRef.set(JSON.parse(JSON.stringify(S)))}catch(e){flash('Save failed: '+(e.code||'error').toUpperCase())}
+  writing=false;if(again){again=false;saveCfg()}}
+async function putEntry(x){E=E.filter(y=>y.id!==x.id).concat([x]);lsSave();render();
+  if(entRef)try{await entRef.doc(x.id).set(x)}catch(e){flash('Save failed: '+(e.code||'error').toUpperCase())}}
+async function delEntry(id){E=E.filter(y=>y.id!==id);lsSave();render();if(entRef)try{await entRef.doc(id).delete()}catch(e){flash('Delete failed')}}
+
+/* ---------- render ---------- */
+const job=id=>S.jobs.find(j=>j.id===id),typ=id=>S.types.find(t=>t.id===id);
+function render(){renderDue();renderClock();renderSum();renderList();if($('#ovSetup').classList.contains('open'))renderSetup()}
+function renderDue(){const d=dueRange(),el=$('#due');if(!d){el.hidden=true;return}const t=tot(inRange(d.s,d.e));el.hidden=false;
+  el.innerHTML=`<h2>Billing due</h2><div>Period ${rangeLbl(d.s,d.e)} has closed</div><div>${t.h.toFixed(2)} hrs &middot; ${money(t.m)}</div>
+  <div class="row"><button class="btn on" data-act="exportDue">Export CSV</button>${canShare?'<button class="btn on" data-act="emailDue">Email CSV</button>':''}<button class="btn" data-act="printDue">Print</button><button class="btn" data-act="markBilled">Mark billed</button></div>`}
+function renderClock(){const el=$('#clock'),a=S.active;
+  if(a){const j=job(a.jobId),t=typ(a.typeId);
+    if(el.dataset.start==a.start&&$('#desc')&&document.activeElement===$('#desc')){tick();return}el.dataset.start=a.start;const dv=(sel.desc||'').trim();
+    el.innerHTML=`<div class="onclk"><b>&#9679;</b> On the clock</div><div class="jl">${esc(j?j.name:a.jobName)}</div>
+    <div class="muted">${esc(t?t.name:a.typeName)} &middot; ${money(a.rate)}/hr &middot; in at ${fmtT(a.start)}</div>
+    <div class="tmr" id="tmr">00:00:00</div><div id="acc" class="muted">$0.00</div><div class="warn" id="long" hidden></div>
+    <label for="desc">Work done</label><textarea id="desc" class="dsc" maxlength="500" placeholder="e.g. Framed north wall, set 2 headers">${esc(sel.desc||'')}</textarea>
+    <div class="hint" id="dHint"${dv?' hidden':''}>Describe the work to clock out</div>
+    <button class="btn big" data-act="out"${dv?'':' disabled'}>Clock out</button>`;tick();return}
+  el.dataset.start='';
+  const jobs=S.jobs.filter(j=>!j.archived);
+  if(!jobs.length||!S.types.length){el.innerHTML=`<div class="empty"><p>No ${!jobs.length?'active jobs':'work types'} yet.</p><p class="muted">Add ${!jobs.length?'a job':'a work type'} in setup to start the clock.</p>
+    <button class="btn on" data-act="setup">Open setup</button></div>`;return}
+  if(!job(sel.jobId)||job(sel.jobId).archived)sel.jobId=jobs[0].id;if(!typ(sel.typeId))sel.typeId=defType();
+  el.innerHTML=`<label for="jobSel" style="margin-top:0">Job</label><select id="jobSel">${jobs.map(j=>`<option value="${esc(j.id)}"${j.id===sel.jobId?' selected':''}>${esc(j.name)}</option>`).join('')}</select>
+  <label for="tySel">Work type</label><select id="tySel">${S.types.map(t=>`<option value="${esc(t.id)}"${t.id===sel.typeId?' selected':''}>${esc(t.name)} — ${+t.rate?money(t.rate)+'/hr':'rate not set'}</option>`).join('')}</select>
+  <button class="btn big" data-act="in">Clock in</button>`}
+const defType=()=>{const l=S.types.find(t=>t.name.trim().toLowerCase()==='labor');return(l||S.types[0]||{}).id||null};
+function renderSum(){const p=periodAt(Date.now()),t=tot(inRange(p.s,p.e));$('#sum').innerHTML=`<span>This period ${rangeLbl(p.s,p.e)}</span><b>${t.h.toFixed(2)} hrs &middot; ${money(t.m)}</b>`}
+let shown=40;
+function renderList(){const L=E.slice().sort((a,b)=>b.start-a.start);if(!L.length){$('#list').innerHTML='<p class="muted">No entries yet. Clock in to start the log.</p>';return}
+  let out='',day='';const vis=L.slice(0,shown);
+  for(const x of vis){const d=new Date(x.start),k=ymd(d);if(k!==day){day=k;const dt=tot(L.filter(y=>ymd(new Date(y.start))===k));
+      out+=`<div class="day"><span>${WD[d.getDay()]} ${fmtD(x.start)}</span><span>${dt.h.toFixed(2)} hrs</span></div>`}
+    out+=`<button class="ent" data-act="edit" data-id="${esc(x.id)}"><span class="j">${esc(x.jobName)}</span><span class="h">${hrsOf(x).toFixed(2)} h</span>
+      <span class="t">${esc(x.typeName)} &middot; ${x.dur?'Hours only':fmtT(x.start)+'–'+fmtT(x.end)}${x.note?' &middot; '+esc(x.note):''}</span><span class="a">${money(amtOf(x))}</span></button>`}
+  if(L.length>shown)out+=`<button class="btn sm" style="margin-top:10px" data-act="more">Show more (${L.length-shown})</button>`;
+  $('#list').innerHTML=out}
+function tick(){const n=new Date();$('#now').textContent=pad(n.getHours())+':'+pad(n.getMinutes());const a=S.active;if(!a||!$('#tmr'))return;
+  const ms=Math.max(0,Date.now()-a.start),s=Math.floor(ms/1000);$('#tmr').textContent=pad(Math.floor(s/3600))+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60);
+  $('#acc').textContent=money(billMs(ms)/36e5*(+a.rate||0))+' earned so far';
+  const lg=$('#long'),over=ms>=S.display.longHrs*36e5;lg.hidden=!over;if(over)lg.textContent='Still on the clock? '+Math.floor(ms/36e5)+'+ hours. Clock out, then tap the entry to fix the end time if you forgot.'}
+
+/* ---------- setup ---------- */
+function renderSetup(){const b=S.billing,cur=periodAt(Date.now()),act=S.jobs.filter(j=>!j.archived),arc=S.jobs.filter(j=>j.archived);
+  const opts=[];const d=dueRange();if(d)opts.push([d.s,d.e,'Unbilled: '+rangeLbl(d.s,d.e)]);let p=cur;for(let i=0;i<6;i++){opts.push([p.s,p.e,(i?'':'Current: ')+rangeLbl(p.s,p.e)]);p=periodAt(p.s-1)}
+  $('#setup').innerHTML=`<h2>Setup <button class="btn sm" data-act="close">Close</button></h2>
+  <h3>Billing period</h3><div class="g2"><div><label for="bMode">Cycle</label><select id="bMode" data-set="mode">${[['weekly','Weekly'],['biweekly','Every 2 weeks'],['semimonthly','1st & 16th'],['monthly','Monthly']].map(([v,l])=>`<option value="${v}"${b.mode===v?' selected':''}>${l}</option>`).join('')}</select></div>
+  <div${b.mode==='weekly'||b.mode==='biweekly'?'':' hidden'}><label for="bAnc">Cycle starts on</label><input type="date" id="bAnc" data-set="anchor" value="${esc(b.anchor)}"></div>
+  <div><label for="bRnd">Round billed time</label><select id="bRnd" data-set="round">${[['0','Exact'],['n6','Nearest 6 min'],['n15','Nearest 15 min'],['u15','Up to 15 min']].map(([v,l])=>`<option value="${v}"${b.round===v?' selected':''}>${l}</option>`).join('')}</select></div></div>
+  <p class="muted">Current period: ${rangeLbl(cur.s,cur.e)} &middot; billed through ${fmtD(b.lastBilledEnd-1)}</p>
+  <h3>Work types</h3>${S.types.map(t=>`<div class="r"><input aria-label="Work type name" data-ty="name" data-id="${esc(t.id)}" value="${esc(t.name)}"><input class="rate" aria-label="Hourly rate" type="number" min="0" step="0.01" inputmode="decimal" data-ty="rate" data-id="${esc(t.id)}" value="${+t.rate||''}" placeholder="$/hr"><button class="btn sm" data-act="rmType" data-id="${esc(t.id)}">Remove</button></div>`).join('')||'<p class="muted">None yet.</p>'}
+  <div class="r"><input id="nTy" placeholder="New work type"><input id="nRate" class="rate" type="number" min="0" step="0.01" inputmode="decimal" placeholder="$/hr"><button class="btn sm" data-act="addType">Add</button></div>
+  <h3>Jobs</h3>${act.map(j=>`<div class="r"><input aria-label="Job name" data-jb="${esc(j.id)}" value="${esc(j.name)}"><button class="btn sm" data-act="arcJob" data-id="${esc(j.id)}">Archive</button></div>`).join('')||'<p class="muted">No active jobs.</p>'}
+  <div class="r"><input id="nJob" placeholder="New job (e.g. client / address)"><button class="btn sm" data-act="addJob">Add</button></div>
+  ${arc.length?`<details style="margin-top:10px"><summary class="muted" style="cursor:pointer;min-height:44px">Archived (${arc.length})</summary>${arc.map(j=>`<div class="r"><span style="flex:1">${esc(j.name)}</span><button class="btn sm" data-act="unarcJob" data-id="${esc(j.id)}">Restore</button></div>`).join('')}</details>`:''}
+  <h3>Export</h3><div class="r"><select id="exSel">${opts.map(o=>`<option value="${o[0]}|${o[1]}">${o[2]}</option>`).join('')}</select><button class="btn sm" data-act="exportSel">CSV</button><button class="btn sm" data-act="printSel">Print</button>${canShare?'<button class="btn sm" data-act="emailSel">Email</button>':''}</div>
+  <h3>Display</h3><div class="g2"><div><label for="dL">Long-shift warning (hours)</label><input id="dL" type="number" min="1" max="24" data-set="longHrs" value="${S.display.longHrs}"></div></div>`}
+
+/* ---------- entry editor ---------- */
+let editId=null,delArm=false,eMode='dur';
+const parseHrs=v=>{v=String(v).trim();if(!v)return NaN;if(v.includes(':')){const[a,b]=v.split(':');return(+a||0)+(+b||0)/60}return +v};
+const fmtHrs=ms=>{const m=Math.round(ms/6e4);return Math.floor(m/60)+':'+pad(m%60)};
+function setMode(m){eMode=m;$('#fDur').hidden=m!=='dur';$('#fClk').hidden=m==='dur';document.querySelectorAll('[data-act=eMode]').forEach(b=>{const on=b.dataset.m===m;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)})}
+function openEdit(x){editId=x?x.id:null;delArm=false;const now=Date.now();x=x||{jobId:(S.jobs.find(j=>!j.archived)||{}).id,typeId:defType(),start:now-36e5,end:now,rate:(typ(defType())||{}).rate||0,note:'',dur:true};
+  const jobs=S.jobs.filter(j=>!j.archived||j.id===x.jobId);const types=S.types.slice();if(x.typeId&&!typ(x.typeId))types.push({id:x.typeId,name:x.typeName+' (removed)',rate:x.rate});
+  $('#edit').innerHTML=`<h2>${editId?'Edit entry':'Add entry'} <button class="btn sm" data-act="close">Cancel</button></h2>
+  <label for="eJob">Job</label><select id="eJob">${jobs.map(j=>`<option value="${esc(j.id)}"${j.id===x.jobId?' selected':''}>${esc(j.name)}</option>`).join('')}</select>
+  <label for="eTy">Work type</label><select id="eTy">${types.map(t=>`<option value="${esc(t.id)}"${t.id===x.typeId?' selected':''}>${esc(t.name)}</option>`).join('')}</select>
+  <span class="lbl">Time</span><div class="r"><button class="btn sm" data-act="eMode" data-m="dur">Hours worked</button><button class="btn sm" data-act="eMode" data-m="clk">Clock times</button></div>
+  <div id="fDur" class="g2"><div><label for="eD">Date</label><input id="eD" type="date" value="${ymd(new Date(x.start))}"></div><div><label for="eH">Hours (2.5 or 2:30)</label><input id="eH" inputmode="decimal" value="${editId?fmtHrs(x.end-x.start):''}" placeholder="0:00"></div></div>
+  <div id="fClk" class="g2"><div><label for="eS">Start</label><input id="eS" type="datetime-local" value="${toIn(x.start)}"></div><div><label for="eE">End</label><input id="eE" type="datetime-local" value="${toIn(x.end)}"></div></div>
+  <label for="eR">Rate $/hr</label><input id="eR" type="number" min="0" step="0.01" inputmode="decimal" value="${+x.rate||0}">
+  <label for="eN">Work done</label><textarea id="eN" class="dsc" maxlength="500">${esc(x.note)}</textarea>
+  <div class="acts"><button class="btn on" data-act="saveEdit">Save</button>${editId?'<button class="btn" data-act="delEdit" id="delB">Delete</button>':''}</div>`;
+  if(!jobs.length||!types.length){flash('Add a job and a work type first');return}setMode(x.dur?'dur':'clk');open('#ovEdit');if(!editId)$('#eH').focus()}
+function saveEdit(){let s,e;const dur=eMode==='dur';if(dur){const h=parseHrs($('#eH').value);if(!$('#eD').value||!(h>0)||h>24){flash('Enter a date and 0–24 hours');$('#eH').focus();return}s=+new Date(...$('#eD').value.split('-').map((n,i)=>i===1?n-1:+n),12);e=s+Math.round(h*36e5)}
+  else{s=fromIn($('#eS').value);e=fromIn($('#eE').value);if(!(e>s)){flash('End must be after start');return}}if(!$('#eN').value.trim()){flash('Describe the work first');$('#eN').focus();return}
+  const j=job($('#eJob').value),tid=$('#eTy').value,t=typ(tid),old=E.find(y=>y.id===editId)||{};
+  putEntry({id:editId||newId(),jobId:j.id,jobName:j.name,typeId:tid,typeName:t?t.name:old.typeName,rate:+$('#eR').value||0,start:s,end:e,dur,note:$('#eN').value.trim()});close()}
+
+/* ---------- export ---------- */
+const q=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+function buildCsv(s,e){const L=inRange(s,e),t=tot(L),hm=x=>{const d=new Date(x);return pad(d.getHours())+':'+pad(d.getMinutes())};
+  const rows=[['Date','Job','Work Type','Start','End','Hours','Rate','Amount','Description']].concat(L.map(x=>[ymd(new Date(x.start)),x.jobName,x.typeName,x.dur?'':hm(x.start),x.dur?'':hm(x.end),hrsOf(x).toFixed(2),(+x.rate).toFixed(2),amtOf(x).toFixed(2),x.note||'']));
+  rows.push(['','','','','TOTAL',t.h.toFixed(2),'',t.m.toFixed(2),'']);return rows.map(r=>r.map(q).join(',')).join('\r\n')+'\r\n'}
+async function exportRange(s,e,mark){const csv=buildCsv(s,e),name=`billing_${ymd(new Date(s))}_to_${ymd(new Date(e-1))}.csv`;
+  const dl=await cl.use('downloads').catch(()=>null);
+  if(!inClaude){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);flash('CSV saved');if(mark)markBilled(e);return}
+  if(dl){try{await dl.save({filename:name,data:csv});flash('CSV saved');if(mark)markBilled(e);return}catch(err){if(err&&err.code==='declined'){flash('Export cancelled');return}}}
+  $('#csv').innerHTML=`<h2>${esc(name)} <button class="btn sm" data-act="close">Close</button></h2><p class="muted">Download isn't available here. Copy the CSV and paste it into a .csv file or a spreadsheet.</p>
+  <textarea id="csvT" readonly></textarea><div class="acts"><button class="btn on" data-act="copyCsv">Copy</button>${mark?`<button class="btn" data-act="markBilledAt" data-e="${e}">Mark billed</button>`:''}</div>`;
+  $('#csvT').value=csv;open('#ovCsv')}
+/* ---------- print ---------- */
+const pT=t=>{const d=new Date(t);let h=d.getHours();const ap=h<12?'AM':'PM';h=h%12||12;return h+':'+pad(d.getMinutes())+' '+ap};
+const pD=t=>{const d=new Date(t);return WD[d.getDay()]+' '+(d.getMonth()+1)+'/'+d.getDate()};
+const pTime=x=>x.dur?'Hours only':pT(x.start)+' - '+pT(x.end);
+function report(s,e){const L=inRange(s,e),by={};L.forEach(x=>(by[x.jobName]=by[x.jobName]||[]).push(x));
+  return{L,t:tot(L),groups:Object.entries(by).sort((a,b)=>a[0].localeCompare(b[0])),title:'Billable Hours',range:(new Date(s)).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})+' - '+(new Date(e-1)).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}),made:'Prepared '+new Date().toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})}}
+const fmt2=n=>(+n).toFixed(2);
+function printRange(s,e){const R=report(s,e);if(!R.L.length){flash('No time logged in that period');return}if(inClaude){pdfRange(R,s,e);return}
+  const row=x=>`<tr><td>${pD(x.start)}</td><td>${esc(x.typeName)}</td><td>${pTime(x)}</td><td>${esc(x.note||'')}</td><td class="n">${fmt2(hrsOf(x))}</td><td class="n">${money(x.rate)}</td><td class="n">${money(amtOf(x))}</td></tr>`;
+  $('#printArea').innerHTML=`<h1>${R.title}</h1><p class="meta">${R.range}</p><p class="meta">${R.made}</p>
+  <h2>Summary</h2><table><thead><tr><th>Job</th><th class="n">Hours</th><th class="n">Amount</th></tr></thead><tbody>${R.groups.map(([n,l])=>{const t=tot(l);return`<tr><td>${esc(n)}</td><td class="n">${fmt2(t.h)}</td><td class="n">${money(t.m)}</td></tr>`}).join('')}</tbody>
+  <tfoot><tr><td>Total</td><td class="n">${fmt2(R.t.h)}</td><td class="n">${money(R.t.m)}</td></tr></tfoot></table>
+  ${R.groups.map(([n,l])=>{const t=tot(l);return`<h2>${esc(n)}</h2><table class="det"><thead><tr><th>Date</th><th>Work type</th><th>Time</th><th>Work done</th><th class="n">Hours</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead><tbody>${l.map(row).join('')}</tbody>
+  <tfoot><tr><td colspan="4">Subtotal</td><td class="n">${fmt2(t.h)}</td><td></td><td class="n">${money(t.m)}</td></tr></tfoot></table>`}).join('')}`;
+  setTimeout(()=>{try{window.print()}catch(err){flash('Printing unavailable')}},50)}
+const loadJs=src=>new Promise((ok,no)=>{if(document.querySelector(`script[src="${src}"]`))return ok();const sc=document.createElement('script');sc.src=src;sc.onload=ok;sc.onerror=no;document.head.appendChild(sc)});
+async function pdfRange(R,s,e){flash('Building PDF…');
+  try{await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js')}catch(err){flash('PDF tools did not load. Check your connection.');return}
+  const doc=new window.jspdf.jsPDF({unit:'pt',format:'letter'}),M=44,st={font:'helvetica',fontSize:9,textColor:20,lineColor:150,lineWidth:.5,cellPadding:4},hs={fillColor:255,textColor:0,fontStyle:'bold',lineWidth:{bottom:1}},fs={fillColor:255,textColor:0,fontStyle:'bold',lineWidth:{top:1}};
+  const R2={halign:'right'};doc.setFont('helvetica','bold');doc.setFontSize(18);doc.text(R.title,M,M+10);doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(70);doc.text(R.range,M,M+28);doc.text(R.made,M,M+42);doc.setTextColor(0);
+  let y=M+60;const H=(t)=>{doc.setFont('helvetica','bold');doc.setFontSize(12);doc.text(t,M,y);y+=6};
+  H('Summary');doc.autoTable({startY:y,margin:{left:M,right:M},theme:'plain',styles:st,headStyles:hs,footStyles:fs,columnStyles:{1:R2,2:R2},head:[['Job','Hours','Amount']],
+    body:R.groups.map(([n,l])=>{const t=tot(l);return[n,fmt2(t.h),money(t.m)]}),foot:[['Total',fmt2(R.t.h),money(R.t.m)]],didParseCell:c=>{if(c.section!=='body'&&c.column.index>0)c.cell.styles.halign='right'}});
+  for(const[n,l]of R.groups){const t=tot(l);y=doc.lastAutoTable.finalY+26;if(y>700){doc.addPage();y=M+10}H(n);
+    doc.autoTable({startY:y,margin:{left:M,right:M},theme:'plain',styles:st,headStyles:hs,footStyles:fs,columnStyles:{0:{cellWidth:52},2:{cellWidth:92},4:R2,5:R2,6:R2},
+      head:[['Date','Work type','Time','Work done','Hours','Rate','Amount']],body:l.map(x=>[pD(x.start),x.typeName,pTime(x),x.note||'',fmt2(hrsOf(x)),money(x.rate),money(amtOf(x))]),
+      foot:[['Subtotal','','','',fmt2(t.h),'',money(t.m)]],didParseCell:c=>{if(c.section!=='body'&&c.column.index>3)c.cell.styles.halign='right'}})}
+  const pages=doc.getNumberOfPages();for(let i=1;i<=pages;i++){doc.setPage(i);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(120);doc.text('Page '+i+' of '+pages,doc.internal.pageSize.getWidth()-M,doc.internal.pageSize.getHeight()-24,{align:'right'})}
+  const name=`billing_${ymd(new Date(s))}_to_${ymd(new Date(e-1))}.pdf`,dl=await cl.use('downloads').catch(()=>null);
+  if(!dl){flash('Saving files isn\'t available here');return}
+  try{await dl.save({filename:name,data:new Blob([doc.output('arraybuffer')])});flash('PDF saved. Open it to print.')}catch(err){flash(err&&err.code==='declined'?'Cancelled':err&&err.code==='host_unavailable'?'Open in a browser to save the PDF':'PDF save failed')}}
+
+async function emailRange(s,e,mark){const t=tot(inRange(s,e)),name=`billing_${ymd(new Date(s))}_to_${ymd(new Date(e-1))}.csv`;
+  const f=new File([buildCsv(s,e)],name,{type:'text/csv'});
+  try{await navigator.share({files:[f],title:'Billable hours '+rangeLbl(s,e),text:`Billable hours for ${rangeLbl(s,e)}: ${t.h.toFixed(2)} hrs, ${money(t.m)}. CSV attached.`});if(mark)markBilled(e)}
+  catch(err){if(!err||err.name!=='AbortError')flash('Share failed. Use Export CSV.')}}
+function markBilled(e){S.billing.lastBilledEnd=Math.max(S.billing.lastBilledEnd,e);buzz(60);saveCfg();flash('Period marked as billed')}
+
+/* ---------- events ---------- */
+const open=id=>{document.querySelectorAll('.ov').forEach(o=>o.classList.remove('open'));$(id).classList.add('open')};
+const close=()=>document.querySelectorAll('.ov').forEach(o=>o.classList.remove('open'));
+document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(!b){if(ev.target.classList.contains('ov'))close();return}const id=b.dataset.id;
+  switch(b.dataset.act){
+  case 'setup':renderSetup();open('#ovSetup');break;
+  case 'close':close();break;
+
+  case 'in':{const j=job(sel.jobId),t=typ(sel.typeId);if(!j||!t)return;sel.desc='';S.active={jobId:j.id,jobName:j.name,typeId:t.id,typeName:t.name,rate:+t.rate||0,start:Date.now()};buzz([40,60,40]);saveCfg();break}
+  case 'out':{const a=S.active;if(!a)return;const note=($('#desc')?$('#desc').value:sel.desc||'').trim();if(!note){flash('Describe the work first');$('#desc')&&$('#desc').focus();return}
+    const j=job(a.jobId),t=typ(a.typeId);S.active=null;sel.desc='';sel.typeId=null;
+    putEntry({id:newId(),jobId:a.jobId,jobName:j?j.name:a.jobName,typeId:a.typeId,typeName:t?t.name:a.typeName,rate:a.rate,start:a.start,end:Date.now(),note});buzz(200);saveCfg();break}
+  case 'edit':openEdit(E.find(x=>x.id===id));break;
+  case 'add':openEdit(null);break;
+  case 'eMode':setMode(b.dataset.m);break;
+  case 'saveEdit':saveEdit();break;
+  case 'delEdit':if(!delArm){delArm=true;b.textContent='Tap again to delete';return}delEntry(editId);close();break;
+  case 'more':shown+=40;renderList();break;
+  case 'exportDue':{const d=dueRange();if(d)exportRange(d.s,d.e,true);break}
+  case 'markBilled':{const d=dueRange();if(d)markBilled(d.e);break}
+  case 'markBilledAt':markBilled(+b.dataset.e);close();break;
+  case 'printDue':{const d=dueRange();if(d)printRange(d.s,d.e);break}
+  case 'printSel':{const[s,e]=$('#exSel').value.split('|').map(Number);printRange(s,e);break}
+  case 'emailDue':{const d=dueRange();if(d)emailRange(d.s,d.e,true);break}
+  case 'emailSel':{const[s,e]=$('#exSel').value.split('|').map(Number);const d=dueRange();emailRange(s,e,!!(d&&s===d.s&&e===d.e));break}
+  case 'exportSel':{const[s,e]=$('#exSel').value.split('|').map(Number);const d=dueRange();exportRange(s,e,!!(d&&s===d.s&&e===d.e));break}
+  case 'copyCsv':navigator.clipboard.writeText($('#csvT').value).then(()=>flash('Copied'),()=>{$('#csvT').select();flash('Select all and copy')});break;
+  case 'addType':{const n=$('#nTy').value.trim();if(!n)return;S.types.push({id:newId(),name:n,rate:+$('#nRate').value||0});saveCfg();break}
+  case 'rmType':if(S.active&&S.active.typeId===id){flash('Clock out before removing this type');return}S.types=S.types.filter(t=>t.id!==id);saveCfg();break;
+  case 'addJob':{const n=$('#nJob').value.trim();if(!n)return;S.jobs.push({id:newId(),name:n,archived:false});saveCfg();break}
+  case 'arcJob':if(S.active&&S.active.jobId===id){flash('Clock out before archiving this job');return}job(id).archived=true;saveCfg();break;
+  case 'unarcJob':job(id).archived=false;saveCfg();break}});
+document.addEventListener('change',ev=>{const t=ev.target;
+  if(t.id==='jobSel'){sel.jobId=t.value;lsSave();return}
+  if(t.id==='tySel'){sel.typeId=t.value;lsSave();return}
+  if(t.id==='eTy'){const ty=typ(t.value);if(ty)$('#eR').value=+ty.rate||0;return}
+  if(t.dataset.set){const k=t.dataset.set;if(k==='p')S.display.p=t.value;else if(k==='longHrs')S.display.longHrs=Math.min(24,Math.max(1,+t.value||10));
+    else if(k==='anchor'){if(!t.value)return;S.billing.anchor=t.value}else S.billing[k]=t.value;saveCfg();return}
+  if(t.dataset.ty){const ty=typ(t.dataset.id);if(!ty)return;if(t.dataset.ty==='name'){if(!t.value.trim())return;ty.name=t.value.trim()}else ty.rate=+t.value||0;saveCfg();return}
+  if(t.dataset.jb){const j=job(t.dataset.jb);if(j&&t.value.trim()){j.name=t.value.trim();saveCfg()}}});
+document.addEventListener('input',ev=>{if(ev.target.id!=='desc')return;sel.desc=ev.target.value;lsSave();const ok=!!sel.desc.trim(),b=document.querySelector('[data-act=out]');if(b)b.disabled=!ok;$('#dHint').hidden=ok});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape')close();if(ev.key==='Enter'&&['nTy','nRate','nJob'].includes(ev.target.id)){ev.preventDefault();document.querySelector(`[data-act="${ev.target.id==='nJob'?'addJob':'addType'}"]`).click()}});
+
+render();setInterval(()=>{tick();if(!tick.d||Date.now()-tick.d>6e4){tick.d=Date.now();renderDue();renderSum()}},1000);
+
+/* ---------- cloud sync ---------- */
+(async()=>{const st=$('#st');st.textContent='Connecting…';
+  const db=await cl.use('db').catch(()=>null),user=await cl.use('user').catch(()=>null),uid=user?await user.id().catch(()=>null):null;
+  if(!db||!uid){st.textContent='Saved on this device';return}
+  cfgRef=db.doc('data/users/'+uid+'/timeclock');entRef=cfgRef.collection('entries');let seeded=false,timer=setTimeout(()=>st.textContent='Offline?',10000);
+  buzzDueOnce();
+  cfgRef.onSnapshot(snap=>{if(snap.metadata.fromCache&&!snap.exists)return;clearTimeout(timer);st.textContent='Synced';
+    if(snap.exists){S=norm(JSON.parse(JSON.stringify(snap.data())));lsSave();render()}
+    else if(!seeded){seeded=true;const local=E.slice();saveCfg();local.forEach(x=>entRef.doc(x.id).set(x).catch(()=>{}))}},
+    err=>{st.textContent='Sync error';cfgRef=null;entRef=null});
+  entRef.orderBy('start','desc').limit(1000).onSnapshot(snap=>{if(snap.metadata.fromCache&&snap.empty)return;
+    const remote=snap.docs.map(d=>JSON.parse(JSON.stringify(d.data())));if(!remote.length&&E.length&&!seeded)return;E=remote;lsSave();render()},()=>{});
+})();
+function buzzDueOnce(){if(dueRange())buzz([80,80,80])}
+}
+</script>
+</body>
+</html>
