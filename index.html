@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Timeclock</title>
-<meta name="claude:search" content="A billable-hours time clock with a clean light interface. Pick a job and a work type from dropdowns, clock in, clock out, and you describe the work done before clocking out, and each shift is logged to a recent-activity list with hours and amounts. It reminds you when a billing period closes and exports the period's time as a CSV or a printable report. Also known as a timesheet, punch clock or hours tracker.">
+<title>Timeclock Terminal</title>
+<meta name="claude:search" content="A billable-hours time clock styled like a monochrome CRT terminal with phosphor glow and scanlines. Pick a job and a work type from dropdowns, clock in, clock out, and you describe the work done before clocking out, and each shift is logged to a recent-activity list with hours and amounts. It reminds you when a billing period closes and exports the period's time as a CSV or a printable report. Also known as a timesheet, punch clock or hours tracker.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
 <style>
 /* VOICE: a tradesman's punch clock running on an old green-screen terminal; terse, all business.
    IDEA: the job-site time clock, rebuilt as a CRT readout.
@@ -45,11 +47,12 @@ label,.lbl{display:block;color:var(--dim);font-size:20px;margin:14px 0 4px}
 .flash{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--bg);border:2px solid var(--p);padding:8px 16px;z-index:60;max-width:92vw}
 </style>
 <header class="top">
-  <h1>Timeclock</h1>
-  <span class="st" id="st">Saved on this device</span>
+  <h1>TIMECLOCK<span class="muted">://</span>BILLABLE</h1>
+  <span class="st" id="st">LOCAL</span>
   <span class="st" id="now">--:--</span>
-  <button class="btn sm" data-act="setup">Setup</button>
+  <button class="btn sm" data-act="setup">SETUP</button>
 </header>
+<p class="boot">&gt; SYSTEM READY<span class="cur">_</span></p>
 <section id="due" class="due" hidden></section>
 
 <style>
@@ -61,6 +64,7 @@ label,.lbl{display:block;color:var(--dim);font-size:20px;margin:14px 0 4px}
 .warn{border:1px dashed var(--p);padding:8px 10px;margin-top:10px}
 .dsc{display:block;width:100%;min-height:96px;margin-top:4px;font:22px/1.2 'VT323',monospace;color:var(--p);background:var(--bg);border:1px solid var(--dim);padding:8px 10px;text-shadow:inherit;border-radius:0;resize:vertical}.dsc:focus-visible{outline:2px dashed var(--p);outline-offset:3px}
 .hint{font-size:18px;color:var(--dim);margin-top:4px}
+.r.stt{flex-wrap:wrap}.r.stt>input{flex:1 1 100%}.stt .btn{flex:none}
 .empty{padding:6px 0}.empty p{margin:0 0 10px}
 </style>
 <section class="panel" id="clock" aria-live="polite"></section>
@@ -76,9 +80,15 @@ label,.lbl{display:block;color:var(--dim);font-size:20px;margin:14px 0 4px}
 </style>
 <div class="sum" id="sum"></div>
 <section class="log">
-  <h2>Recent activity <button class="btn sm" data-act="add">+ Entry</button></h2>
+  <h2>RECENT ACTIVITY <button class="btn sm" data-act="add">+ ENTRY</button></h2>
   <div id="list"></div>
 </section>
+<style>
+.xbar{margin-top:28px;border:2px solid var(--p);padding:12px 14px;box-shadow:0 0 14px rgba(var(--gl),.15)}
+.xbar h2{font-size:24px;font-weight:400;margin:0 0 6px}.xbar .r{flex-wrap:wrap}.xbar select{flex:1 1 220px;width:auto}
+.xbar .xs{font-size:19px;color:var(--dim);margin-top:6px}
+</style>
+<section class="xbar" id="xbar"></section>
 </div>
 
 <style>
@@ -95,6 +105,7 @@ textarea{width:100%;min-height:200px;font:16px ui-monospace,monospace;background
 </style>
 <div class="ov" id="ovSetup"><div class="dlg" role="dialog" aria-label="Setup" id="setup"></div></div>
 <div class="ov" id="ovEdit"><div class="dlg" role="dialog" aria-label="Edit entry" id="edit"></div></div>
+<div class="ov" id="ovDue"><div class="dlg" role="alertdialog" aria-label="Billing period ended" id="dueDlg"></div></div>
 <div class="ov" id="ovCsv"><div class="dlg" role="dialog" aria-label="CSV export" id="csv"></div></div>
 <div class="flash" id="flash" hidden></div>
 <style>
@@ -108,35 +119,6 @@ textarea{width:100%;min-height:200px;font:16px ui-monospace,monospace;background
 </style>
 <div id="printArea"></div>
 
-<style id="light">
-/* Light theme: white cards on a soft warm ground, charcoal text, terracotta accent; system font. */
-:root{color-scheme:light;--bg:#f6f5f2;--card:#fff;--ink:#22262b;--mute:#5f6670;--line:#dcdfe3;--acc:#c8352a;--accS:#fcecea}
-html,body{background:var(--bg)!important;color:var(--ink)!important}
-body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif!important;text-shadow:none!important}
-body::after{display:none!important}.screen{animation:none!important;padding-top:18px}
-.muted,label,.lbl,.top .st,.day,.ent .t,.ent .a,.hint{color:var(--mute)!important}
-label,.lbl{font-size:13px!important;font-weight:600}
-.top{border-bottom:1px solid var(--line)!important;padding-bottom:12px!important}.top h1{font-size:26px!important;font-weight:700!important;letter-spacing:-.01em}.top .st{font-size:13px!important}
-.btn{color:var(--ink)!important;background:var(--card)!important;border:1px solid var(--line)!important;border-radius:10px;box-shadow:none!important;text-shadow:none!important;text-transform:none!important;font:600 15px/1.2 system-ui,sans-serif!important}
-.btn:hover{background:#f1f0ed!important}.btn.sm{font-size:14px!important}
-.btn.on{background:var(--acc)!important;color:#fff!important;border-color:var(--acc)!important}
-.big{background:var(--acc)!important;color:#fff!important;border:0!important;font-size:21px!important;min-height:62px!important;border-radius:14px!important;letter-spacing:0!important}
-.big:hover{background:#b02e24!important}.big:disabled{background:#d9a29d!important;opacity:1}
-select,input,.dsc,textarea{font:16px/1.4 system-ui,sans-serif!important;color:var(--ink)!important;background:#fff!important;border:1px solid var(--line)!important;border-radius:8px!important;text-shadow:none!important}
-.btn:focus-visible,select:focus-visible,input:focus-visible,.dsc:focus-visible,.ent:focus-visible{outline:2px solid var(--acc)!important;outline-offset:2px}
-.panel,.dlg{background:var(--card)!important;border:1px solid var(--line)!important;border-radius:16px;box-shadow:0 1px 2px rgba(0,0,0,.05),0 8px 24px rgba(0,0,0,.05)!important}
-.due{background:var(--accS)!important;border:1px solid var(--acc)!important;border-radius:14px;animation:none!important}.due h2{font-size:20px!important;font-weight:700;color:var(--acc)}
-.onclk{color:var(--acc);font-weight:700;font-size:14px!important}.jl{font-size:24px!important;font-weight:700}
-.tmr{text-shadow:none!important;font-weight:600;font-size:clamp(48px,14vw,92px)!important;letter-spacing:-.02em!important}
-.warn{border:1px solid var(--acc)!important;background:var(--accS);border-radius:8px}
-.sum{border-color:var(--line)!important}.sum b{font-weight:700}
-.log h2{font-size:20px!important;font-weight:700}
-.day{border-bottom:1px solid var(--line)!important;font-size:13px!important;font-weight:600}
-.ent{border-left:0!important;border-radius:8px}.ent:hover{background:#efeeea!important}.ent .j{font-weight:600}.ent .t,.ent .a{font-size:14px!important}
-.ov{background:rgba(20,22,25,.45)!important}.dlg h2{font-size:22px!important;font-weight:700}.dlg h3{font-size:16px!important;font-weight:700;border-color:var(--line)!important}
-.hint{font-size:14px!important}#now{display:none}.top .st{margin-left:auto}.r{flex-wrap:nowrap!important}.r>input{flex:1 1 auto!important}.r .rate{flex:0 0 76px!important}.r .btn{flex:none;padding-inline:10px!important}.r{gap:6px!important}
-.flash{background:var(--ink)!important;color:#fff!important;border:0!important;border-radius:10px;font-size:15px}
-</style>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -146,11 +128,11 @@ const cl=inClaude?window.claude:{use:async()=>null};
 const pad=n=>String(n).padStart(2,'0');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const newId=()=>Math.random().toString(36).slice(2,8)+Date.now().toString(36);
-const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const MON=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'],WD=['SUN','MON','TUE','WED','THU','FRI','SAT'];
 const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const dOnly=s=>{const[y,m,d]=String(s).split('-').map(Number);return new Date(y,(m||1)-1,d||1)};
 const fmtD=t=>{const d=new Date(t);return MON[d.getMonth()]+' '+pad(d.getDate())};
-const fmtT=t=>{const d=new Date(t);let h=d.getHours();const ap=h<12?' AM':' PM';h=h%12||12;return h+':'+pad(d.getMinutes())+ap};
+const fmtT=t=>{const d=new Date(t);let h=d.getHours();const ap=h<12?'A':'P';h=h%12||12;return h+':'+pad(d.getMinutes())+ap};
 const money=n=>'$'+(+n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const toIn=t=>{const d=new Date(t);return ymd(d)+'T'+pad(d.getHours())+':'+pad(d.getMinutes())};
 const fromIn=s=>{if(!s||!s.includes('T'))return NaN;const[a,b]=s.split('T');const[y,m,d]=a.split('-').map(Number);const[h,mi]=b.split(':').map(Number);return +new Date(y,m-1,d,h,mi)};
@@ -183,70 +165,92 @@ function dueRange(){const cur=periodAt(Date.now());const lb=S.billing.lastBilled
 let S=norm(null),E=[],sel={jobId:null,typeId:null},cfgRef=null,entRef=null;
 const LS='timeclock.v1';
 try{const c=JSON.parse(localStorage.getItem(LS));if(c){S=norm(c.cfg);E=Array.isArray(c.entries)?c.entries:[];sel=c.sel||sel}}catch(e){}
-sel.typeId=null;
+sel.typeId=null;if(sel.startAt&&Date.now()-sel.startAt>16*36e5)sel.startAt=null;
 const lsSave=()=>{try{localStorage.setItem(LS,JSON.stringify({cfg:S,entries:E,sel}))}catch(e){}};
 let writing=false,again=false;
 async function saveCfg(){lsSave();render();if(!cfgRef)return;if(writing){again=true;return}writing=true;
-  try{await cfgRef.set(JSON.parse(JSON.stringify(S)))}catch(e){flash('Save failed: '+(e.code||'error').toUpperCase())}
+  try{await cfgRef.set(JSON.parse(JSON.stringify(S)))}catch(e){flash('SAVE FAILED: '+(e.code||'error').toUpperCase())}
   writing=false;if(again){again=false;saveCfg()}}
 async function putEntry(x){E=E.filter(y=>y.id!==x.id).concat([x]);lsSave();render();
-  if(entRef)try{await entRef.doc(x.id).set(x)}catch(e){flash('Save failed: '+(e.code||'error').toUpperCase())}}
-async function delEntry(id){E=E.filter(y=>y.id!==id);lsSave();render();if(entRef)try{await entRef.doc(id).delete()}catch(e){flash('Delete failed')}}
+  if(entRef)try{await entRef.doc(x.id).set(x)}catch(e){flash('SAVE FAILED: '+(e.code||'error').toUpperCase())}}
+async function delEntry(id){E=E.filter(y=>y.id!==id);lsSave();render();if(entRef)try{await entRef.doc(id).delete()}catch(e){flash('DELETE FAILED')}}
 
 /* ---------- render ---------- */
 const job=id=>S.jobs.find(j=>j.id===id),typ=id=>S.types.find(t=>t.id===id);
-function render(){renderDue();renderClock();renderSum();renderList();if($('#ovSetup').classList.contains('open'))renderSetup()}
+function render(){document.documentElement.dataset.p=S.display.p;renderDue();renderClock();renderSum();renderList();renderX();maybeDueDialog();if($('#ovSetup').classList.contains('open'))renderSetup()}
+function periodOpts(){const cur=periodAt(Date.now()),opts=[],d=dueRange();if(d)opts.push([d.s,d.e,'UNBILLED '+rangeLbl(d.s,d.e)]);let p=cur;for(let i=0;i<6;i++){opts.push([p.s,p.e,(i?'':'CURRENT ')+rangeLbl(p.s,p.e)]);p=periodAt(p.s-1)}return opts}
+const selRange=id=>{const[s,e]=$(id).value.split('|').map(Number),d=dueRange();return{s,e,due:!!(d&&s===d.s&&e===d.e)}};
+let xVal=null;
+function renderX(){const o=periodOpts();if(!o.some(x=>x[0]+'|'+x[1]===xVal))xVal=o[0][0]+'|'+o[0][1];const[s,e]=xVal.split('|').map(Number),t=tot(inRange(s,e));
+  $('#xbar').innerHTML=`<h2>SEND TO BOOKKEEPER</h2><div class="r"><select id="xSel" aria-label="Billing period">${o.map(x=>`<option value="${x[0]}|${x[1]}"${x[0]+'|'+x[1]===xVal?' selected':''}>${x[2]}</option>`).join('')}</select></div>
+  <div class="xs">${t.h.toFixed(2)} HRS &middot; ${money(t.m)}</div>
+  <div class="r"><button class="btn on" data-act="xPrint">PRINT</button>${canShare?'<button class="btn on" data-act="xEmail">EMAIL</button>':''}<button class="btn" data-act="xCsv">CSV</button></div>`}
+const SNZ='timeclock.snooze',dueKey=d=>d.s+'|'+d.e;let dueShown='',dueReady=false;const dueGo=()=>{if(!dueReady){dueReady=true;maybeDueDialog()}};
+function maybeDueDialog(){if(!dueReady)return;const d=dueRange();if(!d){if($('#ovDue').classList.contains('open'))close();return}const k=dueKey(d);if(dueShown===k)return;
+  let z=null;try{z=JSON.parse(localStorage.getItem(SNZ))}catch(e){}if(z&&z.k===k&&Date.now()<z.until)return;
+  if(document.querySelector('.ov.open'))return;dueShown=k;const t=tot(inRange(d.s,d.e));buzz([120,80,120]);
+  $('#dueDlg').innerHTML=`<h2>BILLING PERIOD ENDED</h2><p>${rangeLbl(d.s,d.e)} is closed. Get these hours to your bookkeeper.</p>
+  <p style="font-size:28px;margin:6px 0">${t.h.toFixed(2)} HRS &middot; ${money(t.m)}</p>
+  <div class="acts"><button class="btn on" data-act="dPrint">PRINT REPORT</button>${canShare?'<button class="btn on" data-act="dEmail">EMAIL CSV</button>':''}<button class="btn" data-act="dCsv">SAVE CSV</button></div>
+  <div class="acts"><button class="btn" data-act="dSent">MARK SENT</button><button class="btn" data-act="dLater">REMIND ME LATER</button></div>`;open('#ovDue')}
+function snooze(){const d=dueRange();if(d)try{localStorage.setItem(SNZ,JSON.stringify({k:dueKey(d),until:Date.now()+4*36e5}))}catch(e){}}
 function renderDue(){const d=dueRange(),el=$('#due');if(!d){el.hidden=true;return}const t=tot(inRange(d.s,d.e));el.hidden=false;
-  el.innerHTML=`<h2>Billing due</h2><div>Period ${rangeLbl(d.s,d.e)} has closed</div><div>${t.h.toFixed(2)} hrs &middot; ${money(t.m)}</div>
-  <div class="row"><button class="btn on" data-act="exportDue">Export CSV</button>${canShare?'<button class="btn on" data-act="emailDue">Email CSV</button>':''}<button class="btn" data-act="printDue">Print</button><button class="btn" data-act="markBilled">Mark billed</button></div>`}
+  el.innerHTML=`<h2>&gt; BILLING DUE</h2><div>PERIOD ${rangeLbl(d.s,d.e)} CLOSED</div><div>${t.h.toFixed(2)} HRS &middot; ${money(t.m)}</div>
+  <div class="row"><button class="btn on" data-act="exportDue">EXPORT CSV</button>${canShare?'<button class="btn on" data-act="emailDue">EMAIL CSV</button>':''}<button class="btn" data-act="printDue">PRINT</button><button class="btn" data-act="markBilled">MARK BILLED</button></div>`}
 function renderClock(){const el=$('#clock'),a=S.active;
   if(a){const j=job(a.jobId),t=typ(a.typeId);
     if(el.dataset.start==a.start&&$('#desc')&&document.activeElement===$('#desc')){tick();return}el.dataset.start=a.start;const dv=(sel.desc||'').trim();
-    el.innerHTML=`<div class="onclk"><b>&#9679;</b> On the clock</div><div class="jl">${esc(j?j.name:a.jobName)}</div>
-    <div class="muted">${esc(t?t.name:a.typeName)} &middot; ${money(a.rate)}/hr &middot; in at ${fmtT(a.start)}</div>
+    el.innerHTML=`<div class="onclk"><b>&#9679;</b> ON THE CLOCK</div><div class="jl">${esc(j?j.name:a.jobName)}</div>
+    <div class="muted">${esc(t?t.name:a.typeName)} &middot; ${money(a.rate)}/HR &middot; IN ${fmtT(a.start)}</div>
     <div class="tmr" id="tmr">00:00:00</div><div id="acc" class="muted">$0.00</div><div class="warn" id="long" hidden></div>
-    <label for="desc">Work done</label><textarea id="desc" class="dsc" maxlength="500" placeholder="e.g. Framed north wall, set 2 headers">${esc(sel.desc||'')}</textarea>
-    <div class="hint" id="dHint"${dv?' hidden':''}>Describe the work to clock out</div>
-    <button class="btn big" data-act="out"${dv?'':' disabled'}>Clock out</button>`;tick();return}
+    <label for="desc">WORK DONE</label><textarea id="desc" class="dsc" maxlength="500" placeholder="e.g. Framed north wall, set 2 headers">${esc(sel.desc||'')}</textarea>
+    <div class="hint" id="dHint"${dv?' hidden':''}>&gt; DESCRIBE THE WORK TO CLOCK OUT</div>
+    <button class="btn big" data-act="out"${dv?'':' disabled'}>[ CLOCK OUT ]</button>`;tick();return}
   el.dataset.start='';
   const jobs=S.jobs.filter(j=>!j.archived);
-  if(!jobs.length||!S.types.length){el.innerHTML=`<div class="empty"><p>No ${!jobs.length?'active jobs':'work types'} yet.</p><p class="muted">Add ${!jobs.length?'a job':'a work type'} in setup to start the clock.</p>
-    <button class="btn on" data-act="setup">Open setup</button></div>`;return}
+  if(!jobs.length||!S.types.length){el.innerHTML=`<div class="empty"><p>&gt; NO ${!jobs.length?'ACTIVE JOBS':'WORK TYPES'} ON FILE.</p><p class="muted">Add ${!jobs.length?'a job':'a work type'} in setup to start the clock.</p>
+    <button class="btn on" data-act="setup">OPEN SETUP</button></div>`;return}
   if(!job(sel.jobId)||job(sel.jobId).archived)sel.jobId=jobs[0].id;if(!typ(sel.typeId))sel.typeId=defType();
-  el.innerHTML=`<label for="jobSel" style="margin-top:0">Job</label><select id="jobSel">${jobs.map(j=>`<option value="${esc(j.id)}"${j.id===sel.jobId?' selected':''}>${esc(j.name)}</option>`).join('')}</select>
-  <label for="tySel">Work type</label><select id="tySel">${S.types.map(t=>`<option value="${esc(t.id)}"${t.id===sel.typeId?' selected':''}>${esc(t.name)} — ${+t.rate?money(t.rate)+'/hr':'rate not set'}</option>`).join('')}</select>
-  <button class="btn big" data-act="in">Clock in</button>`}
+  el.innerHTML=`<label for="jobSel" style="margin-top:0">JOB</label><select id="jobSel">${jobs.map(j=>`<option value="${esc(j.id)}"${j.id===sel.jobId?' selected':''}>${esc(j.name)}</option>`).join('')}</select>
+  <label for="tySel">WORK TYPE</label><select id="tySel">${S.types.map(t=>`<option value="${esc(t.id)}"${t.id===sel.typeId?' selected':''}>${esc(t.name)} — ${+t.rate?money(t.rate)+'/HR':'RATE NOT SET'}</option>`).join('')}</select>
+  <label for="stT">START TIME</label><div class="r stt"><input type="time" id="stT" value="${sel.startAt?hhmm(sel.startAt):''}" aria-describedby="stH"><button class="btn sm" data-act="adj" data-m="15">&minus;15 MIN</button><button class="btn sm" data-act="adj" data-m="60">&minus;1 HR</button>${sel.startAt?'<button class="btn sm" data-act="adjNow">NOW</button>':''}</div>
+  <div class="hint" id="stH">${sel.startAt?'&gt; CLOCK STARTS AT '+fmtT(sel.startAt)+' ('+agoTxt(sel.startAt)+')':'&gt; CLOCK STARTS NOW'}</div>
+  <button class="btn big" data-act="in">[ CLOCK IN ]</button>`}
+const hhmm=t=>{const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())};
+const agoTxt=t=>{const m=Math.floor((Date.now()-t)/6e4);return m<60?m+' MIN AGO':Math.floor(m/60)+' HR'+(m%60?' '+(m%60)+' MIN':'')+' AGO'};
+function setStart(t){const now=Date.now();if(t==null){sel.startAt=null}else{t=Math.floor(t/6e4)*6e4;if(t>now){flash('START CAN\'T BE IN THE FUTURE');t=null}else if(now-t>16*36e5){flash('START MUST BE WITHIN 16 HRS');t=now-16*36e5}sel.startAt=t}lsSave();renderClock()}
 const defType=()=>{const l=S.types.find(t=>t.name.trim().toLowerCase()==='labor');return(l||S.types[0]||{}).id||null};
-function renderSum(){const p=periodAt(Date.now()),t=tot(inRange(p.s,p.e));$('#sum').innerHTML=`<span>This period ${rangeLbl(p.s,p.e)}</span><b>${t.h.toFixed(2)} hrs &middot; ${money(t.m)}</b>`}
+function renderSum(){const p=periodAt(Date.now()),t=tot(inRange(p.s,p.e));$('#sum').innerHTML=`<span>THIS PERIOD ${rangeLbl(p.s,p.e)}</span><b>${t.h.toFixed(2)} HRS &middot; ${money(t.m)}</b>`}
 let shown=40;
-function renderList(){const L=E.slice().sort((a,b)=>b.start-a.start);if(!L.length){$('#list').innerHTML='<p class="muted">No entries yet. Clock in to start the log.</p>';return}
+function renderList(){const L=E.slice().sort((a,b)=>b.start-a.start);if(!L.length){$('#list').innerHTML='<p class="muted">&gt; NO ENTRIES YET. CLOCK IN TO START THE LOG.</p>';return}
   let out='',day='';const vis=L.slice(0,shown);
   for(const x of vis){const d=new Date(x.start),k=ymd(d);if(k!==day){day=k;const dt=tot(L.filter(y=>ymd(new Date(y.start))===k));
-      out+=`<div class="day"><span>${WD[d.getDay()]} ${fmtD(x.start)}</span><span>${dt.h.toFixed(2)} hrs</span></div>`}
-    out+=`<button class="ent" data-act="edit" data-id="${esc(x.id)}"><span class="j">${esc(x.jobName)}</span><span class="h">${hrsOf(x).toFixed(2)} h</span>
-      <span class="t">${esc(x.typeName)} &middot; ${x.dur?'Hours only':fmtT(x.start)+'–'+fmtT(x.end)}${x.note?' &middot; '+esc(x.note):''}</span><span class="a">${money(amtOf(x))}</span></button>`}
-  if(L.length>shown)out+=`<button class="btn sm" style="margin-top:10px" data-act="more">Show more (${L.length-shown})</button>`;
+      out+=`<div class="day"><span>${WD[d.getDay()]} ${fmtD(x.start)}</span><span>${dt.h.toFixed(2)} HRS</span></div>`}
+    out+=`<button class="ent" data-act="edit" data-id="${esc(x.id)}"><span class="j">${esc(x.jobName)}</span><span class="h">${hrsOf(x).toFixed(2)} H</span>
+      <span class="t">${esc(x.typeName)} &middot; ${x.dur?'HOURS ONLY':fmtT(x.start)+'–'+fmtT(x.end)}${x.note?' &middot; '+esc(x.note):''}</span><span class="a">${money(amtOf(x))}</span></button>`}
+  if(L.length>shown)out+=`<button class="btn sm" style="margin-top:10px" data-act="more">SHOW MORE (${L.length-shown})</button>`;
   $('#list').innerHTML=out}
 function tick(){const n=new Date();$('#now').textContent=pad(n.getHours())+':'+pad(n.getMinutes());const a=S.active;if(!a||!$('#tmr'))return;
   const ms=Math.max(0,Date.now()-a.start),s=Math.floor(ms/1000);$('#tmr').textContent=pad(Math.floor(s/3600))+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60);
-  $('#acc').textContent=money(billMs(ms)/36e5*(+a.rate||0))+' earned so far';
-  const lg=$('#long'),over=ms>=S.display.longHrs*36e5;lg.hidden=!over;if(over)lg.textContent='Still on the clock? '+Math.floor(ms/36e5)+'+ hours. Clock out, then tap the entry to fix the end time if you forgot.'}
+  $('#acc').textContent=money(billMs(ms)/36e5*(+a.rate||0))+' ACCRUED';
+  const lg=$('#long'),over=ms>=S.display.longHrs*36e5;lg.hidden=!over;if(over)lg.textContent='> STILL ON THE CLOCK? '+Math.floor(ms/36e5)+'+ HRS. Clock out, then tap the entry to fix the end time if you forgot.'}
 
 /* ---------- setup ---------- */
 function renderSetup(){const b=S.billing,cur=periodAt(Date.now()),act=S.jobs.filter(j=>!j.archived),arc=S.jobs.filter(j=>j.archived);
-  const opts=[];const d=dueRange();if(d)opts.push([d.s,d.e,'Unbilled: '+rangeLbl(d.s,d.e)]);let p=cur;for(let i=0;i<6;i++){opts.push([p.s,p.e,(i?'':'Current: ')+rangeLbl(p.s,p.e)]);p=periodAt(p.s-1)}
-  $('#setup').innerHTML=`<h2>Setup <button class="btn sm" data-act="close">Close</button></h2>
-  <h3>Billing period</h3><div class="g2"><div><label for="bMode">Cycle</label><select id="bMode" data-set="mode">${[['weekly','Weekly'],['biweekly','Every 2 weeks'],['semimonthly','1st & 16th'],['monthly','Monthly']].map(([v,l])=>`<option value="${v}"${b.mode===v?' selected':''}>${l}</option>`).join('')}</select></div>
-  <div${b.mode==='weekly'||b.mode==='biweekly'?'':' hidden'}><label for="bAnc">Cycle starts on</label><input type="date" id="bAnc" data-set="anchor" value="${esc(b.anchor)}"></div>
-  <div><label for="bRnd">Round billed time</label><select id="bRnd" data-set="round">${[['0','Exact'],['n6','Nearest 6 min'],['n15','Nearest 15 min'],['u15','Up to 15 min']].map(([v,l])=>`<option value="${v}"${b.round===v?' selected':''}>${l}</option>`).join('')}</select></div></div>
-  <p class="muted">Current period: ${rangeLbl(cur.s,cur.e)} &middot; billed through ${fmtD(b.lastBilledEnd-1)}</p>
-  <h3>Work types</h3>${S.types.map(t=>`<div class="r"><input aria-label="Work type name" data-ty="name" data-id="${esc(t.id)}" value="${esc(t.name)}"><input class="rate" aria-label="Hourly rate" type="number" min="0" step="0.01" inputmode="decimal" data-ty="rate" data-id="${esc(t.id)}" value="${+t.rate||''}" placeholder="$/hr"><button class="btn sm" data-act="rmType" data-id="${esc(t.id)}">Remove</button></div>`).join('')||'<p class="muted">None yet.</p>'}
-  <div class="r"><input id="nTy" placeholder="New work type"><input id="nRate" class="rate" type="number" min="0" step="0.01" inputmode="decimal" placeholder="$/hr"><button class="btn sm" data-act="addType">Add</button></div>
-  <h3>Jobs</h3>${act.map(j=>`<div class="r"><input aria-label="Job name" data-jb="${esc(j.id)}" value="${esc(j.name)}"><button class="btn sm" data-act="arcJob" data-id="${esc(j.id)}">Archive</button></div>`).join('')||'<p class="muted">No active jobs.</p>'}
-  <div class="r"><input id="nJob" placeholder="New job (e.g. client / address)"><button class="btn sm" data-act="addJob">Add</button></div>
-  ${arc.length?`<details style="margin-top:10px"><summary class="muted" style="cursor:pointer;min-height:44px">Archived (${arc.length})</summary>${arc.map(j=>`<div class="r"><span style="flex:1">${esc(j.name)}</span><button class="btn sm" data-act="unarcJob" data-id="${esc(j.id)}">Restore</button></div>`).join('')}</details>`:''}
-  <h3>Export</h3><div class="r"><select id="exSel">${opts.map(o=>`<option value="${o[0]}|${o[1]}">${o[2]}</option>`).join('')}</select><button class="btn sm" data-act="exportSel">CSV</button><button class="btn sm" data-act="printSel">Print</button>${canShare?'<button class="btn sm" data-act="emailSel">Email</button>':''}</div>
-  <h3>Display</h3><div class="g2"><div><label for="dL">Long-shift warning (hours)</label><input id="dL" type="number" min="1" max="24" data-set="longHrs" value="${S.display.longHrs}"></div></div>`}
+  const opts=periodOpts();
+  $('#setup').innerHTML=`<h2>SETUP <button class="btn sm" data-act="close">CLOSE</button></h2>
+  <h3>BILLING PERIOD</h3><div class="g2"><div><label for="bMode">CYCLE</label><select id="bMode" data-set="mode">${[['weekly','WEEKLY'],['biweekly','EVERY 2 WEEKS'],['semimonthly','1ST & 16TH'],['monthly','MONTHLY']].map(([v,l])=>`<option value="${v}"${b.mode===v?' selected':''}>${l}</option>`).join('')}</select></div>
+  <div${b.mode==='weekly'||b.mode==='biweekly'?'':' hidden'}><label for="bAnc">CYCLE STARTS ON</label><input type="date" id="bAnc" data-set="anchor" value="${esc(b.anchor)}"></div>
+  <div><label for="bRnd">ROUND BILLED TIME</label><select id="bRnd" data-set="round">${[['0','EXACT'],['n6','NEAREST 6 MIN'],['n15','NEAREST 15 MIN'],['u15','UP TO 15 MIN']].map(([v,l])=>`<option value="${v}"${b.round===v?' selected':''}>${l}</option>`).join('')}</select></div></div>
+  <p class="muted">Current: ${rangeLbl(cur.s,cur.e)} &middot; billed through ${fmtD(b.lastBilledEnd-1)}</p>
+  <h3>WORK TYPES</h3>${S.types.map(t=>`<div class="r"><input aria-label="Work type name" data-ty="name" data-id="${esc(t.id)}" value="${esc(t.name)}"><input class="rate" aria-label="Hourly rate" type="number" min="0" step="0.01" inputmode="decimal" data-ty="rate" data-id="${esc(t.id)}" value="${+t.rate||''}" placeholder="$/HR"><button class="btn sm" data-act="rmType" data-id="${esc(t.id)}">REMOVE</button></div>`).join('')||'<p class="muted">None yet.</p>'}
+  <div class="r"><input id="nTy" placeholder="New work type"><input id="nRate" class="rate" type="number" min="0" step="0.01" inputmode="decimal" placeholder="$/HR"><button class="btn sm" data-act="addType">ADD</button></div>
+  <h3>JOBS</h3>${act.map(j=>`<div class="r"><input aria-label="Job name" data-jb="${esc(j.id)}" value="${esc(j.name)}"><button class="btn sm" data-act="arcJob" data-id="${esc(j.id)}">ARCHIVE</button></div>`).join('')||'<p class="muted">No active jobs.</p>'}
+  <div class="r"><input id="nJob" placeholder="New job (e.g. client / address)"><button class="btn sm" data-act="addJob">ADD</button></div>
+  ${arc.length?`<details style="margin-top:10px"><summary class="muted" style="cursor:pointer;min-height:44px">ARCHIVED (${arc.length})</summary>${arc.map(j=>`<div class="r"><span style="flex:1">${esc(j.name)}</span><button class="btn sm" data-act="unarcJob" data-id="${esc(j.id)}">RESTORE</button></div>`).join('')}</details>`:''}
+  <h3>EXPORT</h3><div class="r"><select id="exSel">${opts.map(o=>`<option value="${o[0]}|${o[1]}">${o[2]}</option>`).join('')}</select><button class="btn sm" data-act="exportSel">CSV</button><button class="btn sm" data-act="printSel">PRINT</button>${canShare?'<button class="btn sm" data-act="emailSel">EMAIL</button>':''}</div>
+  <h3>DISPLAY</h3><div class="g2"><div><label for="dP">PHOSPHOR</label><select id="dP" data-set="p">${['green','amber','white'].map(v=>`<option value="${v}"${S.display.p===v?' selected':''}>${v.toUpperCase()}</option>`).join('')}</select></div>
+  <div><label for="dL">LONG-SHIFT WARNING (HRS)</label><input id="dL" type="number" min="1" max="24" data-set="longHrs" value="${S.display.longHrs}"></div></div>`}
 
 /* ---------- entry editor ---------- */
 let editId=null,delArm=false,eMode='dur';
@@ -255,18 +259,18 @@ const fmtHrs=ms=>{const m=Math.round(ms/6e4);return Math.floor(m/60)+':'+pad(m%6
 function setMode(m){eMode=m;$('#fDur').hidden=m!=='dur';$('#fClk').hidden=m==='dur';document.querySelectorAll('[data-act=eMode]').forEach(b=>{const on=b.dataset.m===m;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)})}
 function openEdit(x){editId=x?x.id:null;delArm=false;const now=Date.now();x=x||{jobId:(S.jobs.find(j=>!j.archived)||{}).id,typeId:defType(),start:now-36e5,end:now,rate:(typ(defType())||{}).rate||0,note:'',dur:true};
   const jobs=S.jobs.filter(j=>!j.archived||j.id===x.jobId);const types=S.types.slice();if(x.typeId&&!typ(x.typeId))types.push({id:x.typeId,name:x.typeName+' (removed)',rate:x.rate});
-  $('#edit').innerHTML=`<h2>${editId?'Edit entry':'Add entry'} <button class="btn sm" data-act="close">Cancel</button></h2>
-  <label for="eJob">Job</label><select id="eJob">${jobs.map(j=>`<option value="${esc(j.id)}"${j.id===x.jobId?' selected':''}>${esc(j.name)}</option>`).join('')}</select>
-  <label for="eTy">Work type</label><select id="eTy">${types.map(t=>`<option value="${esc(t.id)}"${t.id===x.typeId?' selected':''}>${esc(t.name)}</option>`).join('')}</select>
-  <span class="lbl">Time</span><div class="r"><button class="btn sm" data-act="eMode" data-m="dur">Hours worked</button><button class="btn sm" data-act="eMode" data-m="clk">Clock times</button></div>
-  <div id="fDur" class="g2"><div><label for="eD">Date</label><input id="eD" type="date" value="${ymd(new Date(x.start))}"></div><div><label for="eH">Hours (2.5 or 2:30)</label><input id="eH" inputmode="decimal" value="${editId?fmtHrs(x.end-x.start):''}" placeholder="0:00"></div></div>
-  <div id="fClk" class="g2"><div><label for="eS">Start</label><input id="eS" type="datetime-local" value="${toIn(x.start)}"></div><div><label for="eE">End</label><input id="eE" type="datetime-local" value="${toIn(x.end)}"></div></div>
-  <label for="eR">Rate $/hr</label><input id="eR" type="number" min="0" step="0.01" inputmode="decimal" value="${+x.rate||0}">
-  <label for="eN">Work done</label><textarea id="eN" class="dsc" maxlength="500">${esc(x.note)}</textarea>
-  <div class="acts"><button class="btn on" data-act="saveEdit">Save</button>${editId?'<button class="btn" data-act="delEdit" id="delB">Delete</button>':''}</div>`;
-  if(!jobs.length||!types.length){flash('Add a job and a work type first');return}setMode(x.dur?'dur':'clk');open('#ovEdit');if(!editId)$('#eH').focus()}
-function saveEdit(){let s,e;const dur=eMode==='dur';if(dur){const h=parseHrs($('#eH').value);if(!$('#eD').value||!(h>0)||h>24){flash('Enter a date and 0–24 hours');$('#eH').focus();return}s=+new Date(...$('#eD').value.split('-').map((n,i)=>i===1?n-1:+n),12);e=s+Math.round(h*36e5)}
-  else{s=fromIn($('#eS').value);e=fromIn($('#eE').value);if(!(e>s)){flash('End must be after start');return}}if(!$('#eN').value.trim()){flash('Describe the work first');$('#eN').focus();return}
+  $('#edit').innerHTML=`<h2>${editId?'EDIT ENTRY':'ADD ENTRY'} <button class="btn sm" data-act="close">CANCEL</button></h2>
+  <label for="eJob">JOB</label><select id="eJob">${jobs.map(j=>`<option value="${esc(j.id)}"${j.id===x.jobId?' selected':''}>${esc(j.name)}</option>`).join('')}</select>
+  <label for="eTy">WORK TYPE</label><select id="eTy">${types.map(t=>`<option value="${esc(t.id)}"${t.id===x.typeId?' selected':''}>${esc(t.name)}</option>`).join('')}</select>
+  <span class="lbl">TIME</span><div class="r"><button class="btn sm" data-act="eMode" data-m="dur">HOURS WORKED</button><button class="btn sm" data-act="eMode" data-m="clk">CLOCK TIMES</button></div>
+  <div id="fDur" class="g2"><div><label for="eD">DATE</label><input id="eD" type="date" value="${ymd(new Date(x.start))}"></div><div><label for="eH">HOURS (2.5 OR 2:30)</label><input id="eH" inputmode="decimal" value="${editId?fmtHrs(x.end-x.start):''}" placeholder="0:00"></div></div>
+  <div id="fClk" class="g2"><div><label for="eS">START</label><input id="eS" type="datetime-local" value="${toIn(x.start)}"></div><div><label for="eE">END</label><input id="eE" type="datetime-local" value="${toIn(x.end)}"></div></div>
+  <label for="eR">RATE $/HR</label><input id="eR" type="number" min="0" step="0.01" inputmode="decimal" value="${+x.rate||0}">
+  <label for="eN">WORK DONE</label><textarea id="eN" class="dsc" maxlength="500">${esc(x.note)}</textarea>
+  <div class="acts"><button class="btn on" data-act="saveEdit">SAVE</button>${editId?'<button class="btn" data-act="delEdit" id="delB">DELETE</button>':''}</div>`;
+  if(!jobs.length||!types.length){flash('ADD A JOB AND A WORK TYPE FIRST');return}setMode(x.dur?'dur':'clk');open('#ovEdit');if(!editId)$('#eH').focus()}
+function saveEdit(){let s,e;const dur=eMode==='dur';if(dur){const h=parseHrs($('#eH').value);if(!$('#eD').value||!(h>0)||h>24){flash('ENTER A DATE AND 0–24 HOURS');$('#eH').focus();return}s=+new Date(...$('#eD').value.split('-').map((n,i)=>i===1?n-1:+n),12);e=s+Math.round(h*36e5)}
+  else{s=fromIn($('#eS').value);e=fromIn($('#eE').value);if(!(e>s)){flash('END MUST BE AFTER START');return}}if(!$('#eN').value.trim()){flash('DESCRIBE THE WORK FIRST');$('#eN').focus();return}
   const j=job($('#eJob').value),tid=$('#eTy').value,t=typ(tid),old=E.find(y=>y.id===editId)||{};
   putEntry({id:editId||newId(),jobId:j.id,jobName:j.name,typeId:tid,typeName:t?t.name:old.typeName,rate:+$('#eR').value||0,start:s,end:e,dur,note:$('#eN').value.trim()});close()}
 
@@ -277,29 +281,29 @@ function buildCsv(s,e){const L=inRange(s,e),t=tot(L),hm=x=>{const d=new Date(x);
   rows.push(['','','','','TOTAL',t.h.toFixed(2),'',t.m.toFixed(2),'']);return rows.map(r=>r.map(q).join(',')).join('\r\n')+'\r\n'}
 async function exportRange(s,e,mark){const csv=buildCsv(s,e),name=`billing_${ymd(new Date(s))}_to_${ymd(new Date(e-1))}.csv`;
   const dl=await cl.use('downloads').catch(()=>null);
-  if(!inClaude){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);flash('CSV saved');if(mark)markBilled(e);return}
-  if(dl){try{await dl.save({filename:name,data:csv});flash('CSV saved');if(mark)markBilled(e);return}catch(err){if(err&&err.code==='declined'){flash('Export cancelled');return}}}
-  $('#csv').innerHTML=`<h2>${esc(name)} <button class="btn sm" data-act="close">Close</button></h2><p class="muted">Download isn't available here. Copy the CSV and paste it into a .csv file or a spreadsheet.</p>
-  <textarea id="csvT" readonly></textarea><div class="acts"><button class="btn on" data-act="copyCsv">Copy</button>${mark?`<button class="btn" data-act="markBilledAt" data-e="${e}">Mark billed</button>`:''}</div>`;
+  if(!inClaude){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);flash('> CSV SAVED');if(mark)markBilled(e);return}
+  if(dl){try{await dl.save({filename:name,data:csv});flash('> CSV SAVED');if(mark)markBilled(e);return}catch(err){if(err&&err.code==='declined'){flash('EXPORT CANCELLED');return}}}
+  $('#csv').innerHTML=`<h2>${esc(name)} <button class="btn sm" data-act="close">CLOSE</button></h2><p class="muted">Download isn't available here. Copy the CSV and paste it into a .csv file or a spreadsheet.</p>
+  <textarea id="csvT" readonly></textarea><div class="acts"><button class="btn on" data-act="copyCsv">COPY</button>${mark?`<button class="btn" data-act="markBilledAt" data-e="${e}">MARK BILLED</button>`:''}</div>`;
   $('#csvT').value=csv;open('#ovCsv')}
 /* ---------- print ---------- */
 const pT=t=>{const d=new Date(t);let h=d.getHours();const ap=h<12?'AM':'PM';h=h%12||12;return h+':'+pad(d.getMinutes())+' '+ap};
-const pD=t=>{const d=new Date(t);return WD[d.getDay()]+' '+(d.getMonth()+1)+'/'+d.getDate()};
+const pD=t=>{const d=new Date(t);return WD[d.getDay()].charAt(0)+WD[d.getDay()].slice(1).toLowerCase()+' '+(d.getMonth()+1)+'/'+d.getDate()};
 const pTime=x=>x.dur?'Hours only':pT(x.start)+' - '+pT(x.end);
 function report(s,e){const L=inRange(s,e),by={};L.forEach(x=>(by[x.jobName]=by[x.jobName]||[]).push(x));
   return{L,t:tot(L),groups:Object.entries(by).sort((a,b)=>a[0].localeCompare(b[0])),title:'Billable Hours',range:(new Date(s)).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})+' - '+(new Date(e-1)).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}),made:'Prepared '+new Date().toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})}}
 const fmt2=n=>(+n).toFixed(2);
-function printRange(s,e){const R=report(s,e);if(!R.L.length){flash('No time logged in that period');return}if(inClaude){pdfRange(R,s,e);return}
+function printRange(s,e){const R=report(s,e);if(!R.L.length){flash('NO TIME IN THAT PERIOD');return}if(inClaude){pdfRange(R,s,e);return}
   const row=x=>`<tr><td>${pD(x.start)}</td><td>${esc(x.typeName)}</td><td>${pTime(x)}</td><td>${esc(x.note||'')}</td><td class="n">${fmt2(hrsOf(x))}</td><td class="n">${money(x.rate)}</td><td class="n">${money(amtOf(x))}</td></tr>`;
   $('#printArea').innerHTML=`<h1>${R.title}</h1><p class="meta">${R.range}</p><p class="meta">${R.made}</p>
   <h2>Summary</h2><table><thead><tr><th>Job</th><th class="n">Hours</th><th class="n">Amount</th></tr></thead><tbody>${R.groups.map(([n,l])=>{const t=tot(l);return`<tr><td>${esc(n)}</td><td class="n">${fmt2(t.h)}</td><td class="n">${money(t.m)}</td></tr>`}).join('')}</tbody>
   <tfoot><tr><td>Total</td><td class="n">${fmt2(R.t.h)}</td><td class="n">${money(R.t.m)}</td></tr></tfoot></table>
   ${R.groups.map(([n,l])=>{const t=tot(l);return`<h2>${esc(n)}</h2><table class="det"><thead><tr><th>Date</th><th>Work type</th><th>Time</th><th>Work done</th><th class="n">Hours</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead><tbody>${l.map(row).join('')}</tbody>
   <tfoot><tr><td colspan="4">Subtotal</td><td class="n">${fmt2(t.h)}</td><td></td><td class="n">${money(t.m)}</td></tr></tfoot></table>`}).join('')}`;
-  setTimeout(()=>{try{window.print()}catch(err){flash('Printing unavailable')}},50)}
+  setTimeout(()=>{try{window.print()}catch(err){flash('PRINT UNAVAILABLE')}},50)}
 const loadJs=src=>new Promise((ok,no)=>{if(document.querySelector(`script[src="${src}"]`))return ok();const sc=document.createElement('script');sc.src=src;sc.onload=ok;sc.onerror=no;document.head.appendChild(sc)});
-async function pdfRange(R,s,e){flash('Building PDF…');
-  try{await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js')}catch(err){flash('PDF tools did not load. Check your connection.');return}
+async function pdfRange(R,s,e){flash('> BUILDING PDF…');
+  try{await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js')}catch(err){flash('PDF TOOLS DID NOT LOAD. CHECK CONNECTION.');return}
   const doc=new window.jspdf.jsPDF({unit:'pt',format:'letter'}),M=44,st={font:'helvetica',fontSize:9,textColor:20,lineColor:150,lineWidth:.5,cellPadding:4},hs={fillColor:255,textColor:0,fontStyle:'bold',lineWidth:{bottom:1}},fs={fillColor:255,textColor:0,fontStyle:'bold',lineWidth:{top:1}};
   const R2={halign:'right'};doc.setFont('helvetica','bold');doc.setFontSize(18);doc.text(R.title,M,M+10);doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(70);doc.text(R.range,M,M+28);doc.text(R.made,M,M+42);doc.setTextColor(0);
   let y=M+60;const H=(t)=>{doc.setFont('helvetica','bold');doc.setFontSize(12);doc.text(t,M,y);y+=6};
@@ -311,14 +315,14 @@ async function pdfRange(R,s,e){flash('Building PDF…');
       foot:[['Subtotal','','','',fmt2(t.h),'',money(t.m)]],didParseCell:c=>{if(c.section!=='body'&&c.column.index>3)c.cell.styles.halign='right'}})}
   const pages=doc.getNumberOfPages();for(let i=1;i<=pages;i++){doc.setPage(i);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(120);doc.text('Page '+i+' of '+pages,doc.internal.pageSize.getWidth()-M,doc.internal.pageSize.getHeight()-24,{align:'right'})}
   const name=`billing_${ymd(new Date(s))}_to_${ymd(new Date(e-1))}.pdf`,dl=await cl.use('downloads').catch(()=>null);
-  if(!dl){flash('Saving files isn\'t available here');return}
-  try{await dl.save({filename:name,data:new Blob([doc.output('arraybuffer')])});flash('PDF saved. Open it to print.')}catch(err){flash(err&&err.code==='declined'?'Cancelled':err&&err.code==='host_unavailable'?'Open in a browser to save the PDF':'PDF save failed')}}
+  if(!dl){flash('SAVING FILES ISN\'T AVAILABLE HERE');return}
+  try{await dl.save({filename:name,data:new Blob([doc.output('arraybuffer')])});flash('> PDF SAVED. OPEN IT TO PRINT.')}catch(err){flash(err&&err.code==='declined'?'CANCELLED':err&&err.code==='host_unavailable'?'OPEN IN A BROWSER TO SAVE THE PDF':'PDF SAVE FAILED')}}
 
 async function emailRange(s,e,mark){const t=tot(inRange(s,e)),name=`billing_${ymd(new Date(s))}_to_${ymd(new Date(e-1))}.csv`;
   const f=new File([buildCsv(s,e)],name,{type:'text/csv'});
   try{await navigator.share({files:[f],title:'Billable hours '+rangeLbl(s,e),text:`Billable hours for ${rangeLbl(s,e)}: ${t.h.toFixed(2)} hrs, ${money(t.m)}. CSV attached.`});if(mark)markBilled(e)}
-  catch(err){if(!err||err.name!=='AbortError')flash('Share failed. Use Export CSV.')}}
-function markBilled(e){S.billing.lastBilledEnd=Math.max(S.billing.lastBilledEnd,e);buzz(60);saveCfg();flash('Period marked as billed')}
+  catch(err){if(!err||err.name!=='AbortError')flash('SHARE FAILED. USE EXPORT CSV.')}}
+function markBilled(e){S.billing.lastBilledEnd=Math.max(S.billing.lastBilledEnd,e);buzz(60);saveCfg();flash('> PERIOD MARKED BILLED')}
 
 /* ---------- events ---------- */
 const open=id=>{document.querySelectorAll('.ov').forEach(o=>o.classList.remove('open'));$(id).classList.add('open')};
@@ -328,32 +332,44 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
   case 'setup':renderSetup();open('#ovSetup');break;
   case 'close':close();break;
 
-  case 'in':{const j=job(sel.jobId),t=typ(sel.typeId);if(!j||!t)return;sel.desc='';S.active={jobId:j.id,jobName:j.name,typeId:t.id,typeName:t.name,rate:+t.rate||0,start:Date.now()};buzz([40,60,40]);saveCfg();break}
-  case 'out':{const a=S.active;if(!a)return;const note=($('#desc')?$('#desc').value:sel.desc||'').trim();if(!note){flash('Describe the work first');$('#desc')&&$('#desc').focus();return}
+  case 'adj':setStart((sel.startAt||Date.now())-(+b.dataset.m)*6e4);break;
+  case 'adjNow':setStart(null);break;
+  case 'in':{const j=job(sel.jobId),t=typ(sel.typeId);if(!j||!t)return;const st=sel.startAt&&sel.startAt<=Date.now()?sel.startAt:Date.now();sel.desc='';sel.startAt=null;S.active={jobId:j.id,jobName:j.name,typeId:t.id,typeName:t.name,rate:+t.rate||0,start:st};buzz([40,60,40]);saveCfg();break}
+  case 'out':{const a=S.active;if(!a)return;const note=($('#desc')?$('#desc').value:sel.desc||'').trim();if(!note){flash('DESCRIBE THE WORK FIRST');$('#desc')&&$('#desc').focus();return}
     const j=job(a.jobId),t=typ(a.typeId);S.active=null;sel.desc='';sel.typeId=null;
     putEntry({id:newId(),jobId:a.jobId,jobName:j?j.name:a.jobName,typeId:a.typeId,typeName:t?t.name:a.typeName,rate:a.rate,start:a.start,end:Date.now(),note});buzz(200);saveCfg();break}
   case 'edit':openEdit(E.find(x=>x.id===id));break;
   case 'add':openEdit(null);break;
   case 'eMode':setMode(b.dataset.m);break;
   case 'saveEdit':saveEdit();break;
-  case 'delEdit':if(!delArm){delArm=true;b.textContent='Tap again to delete';return}delEntry(editId);close();break;
+  case 'delEdit':if(!delArm){delArm=true;b.textContent='TAP AGAIN TO DELETE';return}delEntry(editId);close();break;
   case 'more':shown+=40;renderList();break;
   case 'exportDue':{const d=dueRange();if(d)exportRange(d.s,d.e,true);break}
   case 'markBilled':{const d=dueRange();if(d)markBilled(d.e);break}
   case 'markBilledAt':markBilled(+b.dataset.e);close();break;
   case 'printDue':{const d=dueRange();if(d)printRange(d.s,d.e);break}
-  case 'printSel':{const[s,e]=$('#exSel').value.split('|').map(Number);printRange(s,e);break}
+  case 'printSel':{const r=selRange('#exSel');printRange(r.s,r.e);break}
+  case 'xPrint':{const r=selRange('#xSel');printRange(r.s,r.e);break}
+  case 'xEmail':{const r=selRange('#xSel');emailRange(r.s,r.e,r.due);break}
+  case 'xCsv':{const r=selRange('#xSel');exportRange(r.s,r.e,r.due);break}
+  case 'dPrint':{const d=dueRange();if(d){close();printRange(d.s,d.e);dueShown=dueKey(d)}break}
+  case 'dEmail':{const d=dueRange();if(d){close();emailRange(d.s,d.e,true)}break}
+  case 'dCsv':{const d=dueRange();if(d){close();exportRange(d.s,d.e,true)}break}
+  case 'dSent':{const d=dueRange();close();if(d)markBilled(d.e);break}
+  case 'dLater':snooze();close();break;
   case 'emailDue':{const d=dueRange();if(d)emailRange(d.s,d.e,true);break}
-  case 'emailSel':{const[s,e]=$('#exSel').value.split('|').map(Number);const d=dueRange();emailRange(s,e,!!(d&&s===d.s&&e===d.e));break}
-  case 'exportSel':{const[s,e]=$('#exSel').value.split('|').map(Number);const d=dueRange();exportRange(s,e,!!(d&&s===d.s&&e===d.e));break}
-  case 'copyCsv':navigator.clipboard.writeText($('#csvT').value).then(()=>flash('Copied'),()=>{$('#csvT').select();flash('Select all and copy')});break;
+  case 'emailSel':{const r=selRange('#exSel');emailRange(r.s,r.e,r.due);break}
+  case 'exportSel':{const r=selRange('#exSel');exportRange(r.s,r.e,r.due);break}
+  case 'copyCsv':navigator.clipboard.writeText($('#csvT').value).then(()=>flash('> COPIED'),()=>{$('#csvT').select();flash('SELECT ALL + COPY')});break;
   case 'addType':{const n=$('#nTy').value.trim();if(!n)return;S.types.push({id:newId(),name:n,rate:+$('#nRate').value||0});saveCfg();break}
-  case 'rmType':if(S.active&&S.active.typeId===id){flash('Clock out before removing this type');return}S.types=S.types.filter(t=>t.id!==id);saveCfg();break;
+  case 'rmType':if(S.active&&S.active.typeId===id){flash('CLOCK OUT BEFORE REMOVING THIS TYPE');return}S.types=S.types.filter(t=>t.id!==id);saveCfg();break;
   case 'addJob':{const n=$('#nJob').value.trim();if(!n)return;S.jobs.push({id:newId(),name:n,archived:false});saveCfg();break}
-  case 'arcJob':if(S.active&&S.active.jobId===id){flash('Clock out before archiving this job');return}job(id).archived=true;saveCfg();break;
+  case 'arcJob':if(S.active&&S.active.jobId===id){flash('CLOCK OUT BEFORE ARCHIVING THIS JOB');return}job(id).archived=true;saveCfg();break;
   case 'unarcJob':job(id).archived=false;saveCfg();break}});
 document.addEventListener('change',ev=>{const t=ev.target;
   if(t.id==='jobSel'){sel.jobId=t.value;lsSave();return}
+  if(t.id==='xSel'){xVal=t.value;renderX();return}
+  if(t.id==='stT'){if(!t.value){setStart(null);return}const[hh,mm]=t.value.split(':').map(Number),n=new Date();let v=+new Date(n.getFullYear(),n.getMonth(),n.getDate(),hh,mm);if(v>Date.now()+6e4)v-=864e5;setStart(v);return}
   if(t.id==='tySel'){sel.typeId=t.value;lsSave();return}
   if(t.id==='eTy'){const ty=typ(t.value);if(ty)$('#eR').value=+ty.rate||0;return}
   if(t.dataset.set){const k=t.dataset.set;if(k==='p')S.display.p=t.value;else if(k==='longHrs')S.display.longHrs=Math.min(24,Math.max(1,+t.value||10));
@@ -363,22 +379,21 @@ document.addEventListener('change',ev=>{const t=ev.target;
 document.addEventListener('input',ev=>{if(ev.target.id!=='desc')return;sel.desc=ev.target.value;lsSave();const ok=!!sel.desc.trim(),b=document.querySelector('[data-act=out]');if(b)b.disabled=!ok;$('#dHint').hidden=ok});
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape')close();if(ev.key==='Enter'&&['nTy','nRate','nJob'].includes(ev.target.id)){ev.preventDefault();document.querySelector(`[data-act="${ev.target.id==='nJob'?'addJob':'addType'}"]`).click()}});
 
-render();setInterval(()=>{tick();if(!tick.d||Date.now()-tick.d>6e4){tick.d=Date.now();renderDue();renderSum()}},1000);
+render();setInterval(()=>{tick();if(!tick.d||Date.now()-tick.d>6e4){tick.d=Date.now();if(!S.active&&sel.startAt&&$('#stH')&&document.activeElement!==$('#stT'))$('#stH').innerHTML='&gt; CLOCK STARTS AT '+fmtT(sel.startAt)+' ('+agoTxt(sel.startAt)+')';renderDue();renderSum();renderX();maybeDueDialog()}},1000);
+
 
 /* ---------- cloud sync ---------- */
-(async()=>{const st=$('#st');st.textContent='Connecting…';
+(async()=>{const st=$('#st');st.textContent='LINKING…';
   const db=await cl.use('db').catch(()=>null),user=await cl.use('user').catch(()=>null),uid=user?await user.id().catch(()=>null):null;
-  if(!db||!uid){st.textContent='Saved on this device';return}
-  cfgRef=db.doc('data/users/'+uid+'/timeclock');entRef=cfgRef.collection('entries');let seeded=false,timer=setTimeout(()=>st.textContent='Offline?',10000);
-  buzzDueOnce();
-  cfgRef.onSnapshot(snap=>{if(snap.metadata.fromCache&&!snap.exists)return;clearTimeout(timer);st.textContent='Synced';
+  if(!db||!uid){st.textContent='LOCAL ONLY';dueGo();return}
+  cfgRef=db.doc('data/users/'+uid+'/timeclock');entRef=cfgRef.collection('entries');let seeded=false,timer=setTimeout(()=>{st.textContent='OFFLINE?';dueGo()},10000);
+  cfgRef.onSnapshot(snap=>{if(snap.metadata.fromCache&&!snap.exists)return;clearTimeout(timer);st.textContent='SYNCED';
     if(snap.exists){S=norm(JSON.parse(JSON.stringify(snap.data())));lsSave();render()}
-    else if(!seeded){seeded=true;const local=E.slice();saveCfg();local.forEach(x=>entRef.doc(x.id).set(x).catch(()=>{}))}},
-    err=>{st.textContent='Sync error';cfgRef=null;entRef=null});
+    else if(!seeded){seeded=true;const local=E.slice();saveCfg();local.forEach(x=>entRef.doc(x.id).set(x).catch(()=>{}))}dueGo()},
+    err=>{st.textContent='SYNC ERROR';dueGo();cfgRef=null;entRef=null});
   entRef.orderBy('start','desc').limit(1000).onSnapshot(snap=>{if(snap.metadata.fromCache&&snap.empty)return;
     const remote=snap.docs.map(d=>JSON.parse(JSON.stringify(d.data())));if(!remote.length&&E.length&&!seeded)return;E=remote;lsSave();render()},()=>{});
 })();
-function buzzDueOnce(){if(dueRange())buzz([80,80,80])}
 }
 </script>
 </body>
